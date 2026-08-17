@@ -25,7 +25,7 @@ export function WelcomeScreen({ loading, error, onStart, onDebugStart }: Welcome
         <Camera size={20} weight="fill" />
         {loading ? '正在准备摄像头与模型' : error ? '重试' : '开启摄像头'}
       </button>
-      {error && onDebugStart && <button className="debug-entry" type="button" onClick={onDebugStart}>进入调试演示</button>}
+      {onDebugStart && <button className="debug-entry" type="button" onClick={onDebugStart}>{error ? '进入调试演示' : '无摄像头调试'}</button>}
     </div>
     <p className="permission-note">需要摄像头权限，不会请求麦克风。</p>
   </section>;

@@ -6,7 +6,8 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 
 .app-shell { position: relative; min-height: 100dvh; overflow: hidden; isolation: isolate; background: radial-gradient(circle at 55% 42%, #3b2b42, var(--ink-deep) 72%); }
 .camera-feed { position: absolute; z-index: var(--z-media); inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: 0; transition: opacity 420ms cubic-bezier(.16,1,.3,1); }
-.phase-live .camera-feed, .phase-starting .camera-feed { opacity: 1; }
+.phase-starting .camera-feed { opacity: 1; }
+.phase-live .camera-feed { opacity: 0; }
 .effect-canvas { position: absolute; z-index: var(--z-effects); inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 .wordmark { font-size: 18px; font-weight: 800; letter-spacing: -.055em; }

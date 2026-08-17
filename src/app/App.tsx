@@ -57,7 +57,7 @@ export function App() {
     try {
       await cameraRef.current.start(videoRef.current);
       rendererRef.current?.dispose();
-      rendererRef.current = new EffectRenderer(canvasRef.current);
+      rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current);
       rendererRef.current.setQuality(quality);
       rendererRef.current.onStats(setRenderStats);
       rendererRef.current.start();
@@ -93,9 +93,9 @@ export function App() {
   }, []);
 
   const startDebugExperience = useCallback(async () => {
-    if (!canvasRef.current) return;
+    if (!canvasRef.current || !videoRef.current) return;
     rendererRef.current?.dispose();
-    rendererRef.current = new EffectRenderer(canvasRef.current);
+    rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current);
     rendererRef.current.setQuality(quality);
     rendererRef.current.onStats(setRenderStats);
     rendererRef.current.start();
@@ -133,7 +133,7 @@ export function App() {
   return <main className={`app-shell phase-${phase}`}>
     <video ref={videoRef} className="camera-feed" autoPlay muted playsInline aria-label="摄像头预览" />
     <canvas ref={canvasRef} className="effect-canvas" aria-hidden="true" />
-    {(phase === 'welcome' || phase === 'starting' || phase === 'error') && <WelcomeScreen loading={phase === 'starting'} error={phase === 'error' ? error : undefined} onStart={startExperience} onDebugStart={debug && phase === 'error' ? startDebugExperience : undefined} />}
+    {(phase === 'welcome' || phase === 'starting' || phase === 'error') && <WelcomeScreen loading={phase === 'starting'} error={phase === 'error' ? error : undefined} onStart={startExperience} onDebugStart={debug && phase !== 'starting' ? startDebugExperience : undefined} />}
     {phase === 'live' && <LiveRoom expression={snapshot.state} calibrated={snapshot.calibrated} calibrationProgress={snapshot.calibrationProgress} faceTracked={faceTracked} bodyTracked={bodyTracked} visionFps={visionFps} renderStats={renderStats} quality={quality} paused={paused} debug={debug} visionWarning={visionWarning}
       onApplyQuality={(next) => { setQuality(next); rendererRef.current?.setQuality(next); }}
       onPauseToggle={() => { const next = !pausedRef.current; pausedRef.current = next; setPaused(next); rendererRef.current?.setExpression(next ? 'neutral' : snapshot.state); if (next) visionRef.current?.stopLoop(); else startVisionLoop(); }}
