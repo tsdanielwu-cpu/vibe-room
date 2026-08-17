@@ -4,6 +4,7 @@ import type { QualityPresetId } from '../config/quality-presets';
 import { CollisionField } from '../physics/collision-field';
 import type { NormalizedLandmark, SegmentationMaskData } from '../vision/vision-types';
 import { FireworksSystem } from './fireworks/fireworks-system';
+import { FireworkGlowPass } from './fireworks/firework-glow-pass';
 import { CameraCompositePass } from './rain/camera-composite-pass';
 import { EnvironmentRainSystem } from './rain/environment-rain-system';
 import { RainGlassPass } from './rain/rain-glass-pass';
@@ -18,6 +19,7 @@ export class EffectRenderer {
   private readonly camera = new THREE.Camera();
   private readonly collisionField = new CollisionField();
   private readonly fireworksSystem: FireworksSystem;
+  private readonly fireworkGlowPass: FireworkGlowPass;
   private readonly cameraPass: CameraCompositePass;
   private readonly rainSystem: EnvironmentRainSystem;
   private readonly rainGlassPass: RainGlassPass;
@@ -42,6 +44,7 @@ export class EffectRenderer {
     this.rainSystem = new EnvironmentRainSystem(this.rainProfile, this.collisionField);
     this.rainGlassPass = new RainGlassPass(this.rainProfile);
     this.fireworksSystem = new FireworksSystem(this.collisionField);
+    this.fireworkGlowPass = new FireworkGlowPass(this.fireworksSystem.glowObject);
     this.scene.add(this.rainSystem.object);
     this.scene.add(this.fireworksSystem.object);
     this.sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
@@ -69,6 +72,24 @@ export class EffectRenderer {
     faceLandmarks: NormalizedLandmark[] = [],
   ): void {
     this.collisionField.update(landmarks, mask, timestamp, faceLandmarks);
+    this.fireworksSystem.setSegmentationMask(mask);
+  }
+
+  setDebugSilhouette(): void {
+    const width = 96;
+    const height = 96;
+    const values = new Float32Array(width * height);
+    for (let py = 0; py < height; py += 1) {
+      for (let px = 0; px < width; px += 1) {
+        const x = px / (width - 1);
+        const y = py / (height - 1);
+        const head = ((x - 0.5) / 0.105) ** 2 + ((y - 0.32) / 0.14) ** 2 <= 1;
+        const shoulders = ((x - 0.5) / 0.23) ** 2 + ((y - 0.54) / 0.12) ** 2 <= 1;
+        const torso = x >= 0.34 && x <= 0.66 && y >= 0.49 && y <= 0.94;
+        if (head || shoulders || torso) values[py * width + px] = 1;
+      }
+    }
+    this.setTracking([], { width, height, values }, performance.now());
   }
 
   setQuality(id: QualityPresetId): void {
@@ -77,6 +98,7 @@ export class EffectRenderer {
     this.rainSystem.setProfile(this.rainProfile);
     this.rainGlassPass.setProfile(this.rainProfile);
     this.fireworksSystem.setQuality(id);
+    this.fireworkGlowPass.setQuality(id);
   }
 
   onStats(handler: (stats: RenderStats) => void): void {
@@ -110,10 +132,12 @@ export class EffectRenderer {
     this.sceneTarget.setSize(Math.max(1, drawingSize.x), Math.max(1, drawingSize.y));
     this.cameraPass.resize(drawingSize.x, drawingSize.y);
     this.rainGlassPass.resize(drawingSize.x, drawingSize.y);
+    this.fireworkGlowPass.resize(drawingSize.x, drawingSize.y);
   }
 
   dispose(): void {
     this.stop();
+    this.fireworkGlowPass.dispose();
     this.fireworksSystem.dispose();
     this.rainSystem.dispose();
     this.rainGlassPass.dispose();
@@ -137,6 +161,12 @@ export class EffectRenderer {
     this.renderer.autoClear = false;
     this.renderer.setRenderTarget(this.sceneTarget);
     this.renderer.render(this.scene, this.camera);
+    this.fireworkGlowPass.render(
+      this.renderer,
+      this.sceneTarget,
+      this.fireworksSystem.occlusionTexture,
+      this.fireworksSystem.hasOcclusionMask,
+    );
     this.renderer.autoClear = true;
     this.rainGlassPass.render(this.renderer, this.sceneTarget.texture, now);
 

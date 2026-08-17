@@ -14,11 +14,11 @@ export interface FireworksProfile {
 }
 
 const profiles: Record<QualityPresetId, FireworksProfile> = {
-  low: { maxParticles: 700, peonySparks: 52, willowSparks: 44, trailPoints: 5, collisionSplitMin: 2, collisionSplitMax: 3, smokePuffs: 0, willowLaunches: 1 },
-  soft: { maxParticles: 1_100, peonySparks: 84, willowSparks: 68, trailPoints: 9, collisionSplitMin: 3, collisionSplitMax: 3, smokePuffs: 2, willowLaunches: 1 },
-  standard: { maxParticles: 1_700, peonySparks: 150, willowSparks: 112, trailPoints: 12, collisionSplitMin: 3, collisionSplitMax: 5, smokePuffs: 4, willowLaunches: 2 },
-  high: { maxParticles: 2_400, peonySparks: 200, willowSparks: 152, trailPoints: 16, collisionSplitMin: 4, collisionSplitMax: 5, smokePuffs: 7, willowLaunches: 2 },
-  reduced: { maxParticles: 520, peonySparks: 42, willowSparks: 36, trailPoints: 4, collisionSplitMin: 2, collisionSplitMax: 2, smokePuffs: 0, willowLaunches: 1 },
+  low: { maxParticles: 1_600, peonySparks: 190, willowSparks: 160, trailPoints: 12, collisionSplitMin: 2, collisionSplitMax: 3, smokePuffs: 0, willowLaunches: 1 },
+  soft: { maxParticles: 2_800, peonySparks: 320, willowSparks: 280, trailPoints: 18, collisionSplitMin: 3, collisionSplitMax: 3, smokePuffs: 3, willowLaunches: 1 },
+  standard: { maxParticles: 5_200, peonySparks: 440, willowSparks: 380, trailPoints: 24, collisionSplitMin: 3, collisionSplitMax: 5, smokePuffs: 6, willowLaunches: 1 },
+  high: { maxParticles: 8_000, peonySparks: 620, willowSparks: 540, trailPoints: 32, collisionSplitMin: 4, collisionSplitMax: 6, smokePuffs: 10, willowLaunches: 1 },
+  reduced: { maxParticles: 900, peonySparks: 120, willowSparks: 100, trailPoints: 8, collisionSplitMin: 2, collisionSplitMax: 2, smokePuffs: 0, willowLaunches: 1 },
 };
 
 export const getFireworksProfile = (id: QualityPresetId): FireworksProfile => profiles[id];

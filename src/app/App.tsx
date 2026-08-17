@@ -29,7 +29,11 @@ export function App() {
   const [bodyTracked, setBodyTracked] = useState(false);
   const [visionFps, setVisionFps] = useState(0);
   const [renderStats, setRenderStats] = useState<RenderStats>({ fps: 0, particles: 0 });
-  const [quality, setQuality] = useState<QualityPresetId>(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'standard');
+  const [quality, setQuality] = useState<QualityPresetId>(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'reduced';
+    const mobileLike = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
+    return mobileLike ? 'standard' : 'high';
+  });
   const [paused, setPaused] = useState(false);
   const [visionWarning, setVisionWarning] = useState<string>();
   const debug = new URLSearchParams(window.location.search).get('debug') === '1';
@@ -99,6 +103,8 @@ export function App() {
     rendererRef.current.setQuality(quality);
     rendererRef.current.onStats(setRenderStats);
     rendererRef.current.start();
+    rendererRef.current.setDebugSilhouette();
+    setBodyTracked(true);
     setSnapshot({ ...initialSnapshot, calibrated: true, calibrationProgress: 1 });
     setVisionWarning('正在验证本地视觉模型，调试表情按钮已可使用。');
     setError(undefined);

@@ -3,6 +3,7 @@ import type { ExpressionState } from '../../config/experience-config';
 import type { QualityPresetId } from '../../config/quality-presets';
 import type { CollisionHit, MovingParticle } from '../../physics/collision-field';
 import { CollisionField } from '../../physics/collision-field';
+import type { SegmentationMaskData } from '../../vision/vision-types';
 import {
   getFireworksProfile,
   getFireworkStyle,
@@ -36,35 +37,48 @@ interface FireworkParticle extends MovingParticle {
   historyY: Float32Array;
 }
 
-const MAX_TRAIL_POINTS = 16;
-const PEONY_PINK = new THREE.Color('#F25396');
-const PEONY_VIOLET = new THREE.Color('#A99BFF');
-const PEONY_MINT = new THREE.Color('#8EFFE0');
+const MAX_TRAIL_POINTS = 32;
 const ROCKET_WHITE = new THREE.Color('#FFF8ED');
-const WILLOW_COLORS = ['#FF334D', '#FFD15A', '#35E38B', '#32B9FF', '#FFF8E8'].map((color) => new THREE.Color(color));
+
+interface SessionPalette { main: THREE.Color; core: THREE.Color; tip: THREE.Color; smoke: THREE.Color }
+const SESSION_PALETTES: SessionPalette[] = [
+  { main: new THREE.Color('#F25396'), core: new THREE.Color('#A99BFF'), tip: new THREE.Color('#8EFFE0'), smoke: new THREE.Color('#756A91') },
+  { main: new THREE.Color('#FFB23F'), core: new THREE.Color('#FFF3C4'), tip: new THREE.Color('#FFF9E8'), smoke: new THREE.Color('#8A715A') },
+  { main: new THREE.Color('#35BFF8'), core: new THREE.Color('#A8B8FF'), tip: new THREE.Color('#C8FFF5'), smoke: new THREE.Color('#5F718B') },
+  { main: new THREE.Color('#FF405F'), core: new THREE.Color('#FFB1C2'), tip: new THREE.Color('#FFD7A8'), smoke: new THREE.Color('#825B68') },
+];
 
 const pointVertexShader = `
 attribute float aSize;
 attribute float aAlpha;
 varying vec3 vColor;
 varying float vAlpha;
+varying vec2 vMaskUv;
 uniform float uPixelRatio;
+uniform float uSizeScale;
 void main() {
   vColor = color;
   vAlpha = aAlpha;
+  vMaskUv = vec2(1.0 - (position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
   gl_Position = vec4(position, 1.0);
-  gl_PointSize = aSize * uPixelRatio;
+  gl_PointSize = aSize * uPixelRatio * uSizeScale;
 }`;
 
 const pointFragmentShader = `
 varying vec3 vColor;
 varying float vAlpha;
+varying vec2 vMaskUv;
+uniform sampler2D uMask;
+uniform float uHasMask;
+uniform float uAlphaScale;
 void main() {
   vec2 p = gl_PointCoord - 0.5;
   float d = length(p);
   float core = smoothstep(0.48, 0.05, d);
   float glow = exp(-13.0 * d * d);
-  float alpha = mix(core, glow, 0.58) * vAlpha;
+  float mask = texture2D(uMask, clamp(vMaskUv, 0.001, 0.999)).r;
+  float occlusion = mix(1.0, 1.0 - smoothstep(0.42, 0.62, mask), uHasMask);
+  float alpha = mix(core, glow, 0.58) * vAlpha * uAlphaScale * occlusion;
   gl_FragColor = vec4(vColor, alpha);
 }`;
 
@@ -72,17 +86,25 @@ const trailVertexShader = `
 attribute float aAlpha;
 varying vec3 vColor;
 varying float vAlpha;
+varying vec2 vMaskUv;
 void main() {
   vColor = color;
   vAlpha = aAlpha;
+  vMaskUv = vec2(1.0 - (position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
   gl_Position = vec4(position, 1.0);
 }`;
 
 const trailFragmentShader = `
 varying vec3 vColor;
 varying float vAlpha;
+varying vec2 vMaskUv;
+uniform sampler2D uMask;
+uniform float uHasMask;
+uniform float uAlphaScale;
 void main() {
-  gl_FragColor = vec4(vColor, vAlpha);
+  float mask = texture2D(uMask, clamp(vMaskUv, 0.001, 0.999)).r;
+  float occlusion = mix(1.0, 1.0 - smoothstep(0.42, 0.62, mask), uHasMask);
+  gl_FragColor = vec4(vColor, vAlpha * uAlphaScale * occlusion);
 }`;
 
 const randomBetween = (min: number, max: number): number => min + Math.random() * (max - min);
@@ -91,12 +113,19 @@ const clipY = (y: number): number => 1 - y * 2;
 
 export class FireworksSystem {
   readonly object = new THREE.Group();
+  readonly glowObject = new THREE.Group();
   private readonly pointsGeometry = new THREE.BufferGeometry();
   private readonly trailsGeometry = new THREE.BufferGeometry();
   private readonly pointsMaterial: THREE.ShaderMaterial;
   private readonly trailsMaterial: THREE.ShaderMaterial;
+  private readonly glowPointsMaterial: THREE.ShaderMaterial;
+  private readonly glowTrailsMaterial: THREE.ShaderMaterial;
   private readonly points: THREE.Points;
   private readonly trails: THREE.LineSegments;
+  private readonly glowPoints: THREE.Points;
+  private readonly glowTrails: THREE.LineSegments;
+  private maskTexture: THREE.DataTexture;
+  private hasMask = 0;
   private particles: FireworkParticle[] = [];
   private profile: FireworksProfile;
   private expression: ExpressionState = 'neutral';
@@ -104,17 +133,34 @@ export class FireworksSystem {
   private nextLaunchAt = Number.POSITIVE_INFINITY;
   private lastStyle: FireworkStyle = 'peony';
   private previousTarget?: RocketTarget;
-  private willowColorCursor = 0;
+  private paletteCursor = 0;
+  private sessionPalette = SESSION_PALETTES[0];
 
   constructor(
     private readonly collisionField: CollisionField,
     quality: QualityPresetId = 'standard',
   ) {
     this.profile = getFireworksProfile(quality);
+    this.maskTexture = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+    this.maskTexture.minFilter = THREE.LinearFilter;
+    this.maskTexture.magFilter = THREE.LinearFilter;
+    this.maskTexture.needsUpdate = true;
+    const pointUniforms = (alphaScale: number, sizeScale: number) => ({
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uSizeScale: { value: sizeScale },
+      uMask: { value: this.maskTexture },
+      uHasMask: { value: this.hasMask },
+      uAlphaScale: { value: alphaScale },
+    });
+    const trailUniforms = (alphaScale: number) => ({
+      uMask: { value: this.maskTexture },
+      uHasMask: { value: this.hasMask },
+      uAlphaScale: { value: alphaScale },
+    });
     this.pointsMaterial = new THREE.ShaderMaterial({
       vertexShader: pointVertexShader,
       fragmentShader: pointFragmentShader,
-      uniforms: { uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) } },
+      uniforms: pointUniforms(1, 1),
       transparent: true,
       vertexColors: true,
       depthWrite: false,
@@ -124,6 +170,27 @@ export class FireworksSystem {
     this.trailsMaterial = new THREE.ShaderMaterial({
       vertexShader: trailVertexShader,
       fragmentShader: trailFragmentShader,
+      uniforms: trailUniforms(1),
+      transparent: true,
+      vertexColors: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.glowPointsMaterial = new THREE.ShaderMaterial({
+      vertexShader: pointVertexShader,
+      fragmentShader: pointFragmentShader,
+      uniforms: pointUniforms(0.62, 2.4),
+      transparent: true,
+      vertexColors: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.glowTrailsMaterial = new THREE.ShaderMaterial({
+      vertexShader: trailVertexShader,
+      fragmentShader: trailFragmentShader,
+      uniforms: trailUniforms(0.5),
       transparent: true,
       vertexColors: true,
       depthWrite: false,
@@ -132,14 +199,43 @@ export class FireworksSystem {
     });
     this.trails = new THREE.LineSegments(this.trailsGeometry, this.trailsMaterial);
     this.points = new THREE.Points(this.pointsGeometry, this.pointsMaterial);
+    this.glowTrails = new THREE.LineSegments(this.trailsGeometry, this.glowTrailsMaterial);
+    this.glowPoints = new THREE.Points(this.pointsGeometry, this.glowPointsMaterial);
     this.trails.frustumCulled = false;
     this.points.frustumCulled = false;
+    this.glowTrails.frustumCulled = false;
+    this.glowPoints.frustumCulled = false;
     this.object.add(this.trails, this.points);
+    this.glowObject.add(this.glowTrails, this.glowPoints);
     this.allocate(this.profile.maxParticles);
   }
 
   get activeCount(): number {
     return this.particles.reduce((count, particle) => count + Number(particle.active), 0);
+  }
+
+  get occlusionTexture(): THREE.Texture { return this.maskTexture; }
+  get hasOcclusionMask(): boolean { return this.hasMask > 0.5; }
+
+  setSegmentationMask(mask: SegmentationMaskData | undefined): void {
+    if (!mask) {
+      this.hasMask = 0;
+      this.syncMaskUniforms();
+      return;
+    }
+    const data = new Uint8Array(mask.values.length);
+    for (let index = 0; index < mask.values.length; index += 1) data[index] = Math.round(Math.max(0, Math.min(1, mask.values[index])) * 255);
+    if (this.maskTexture.image.width !== mask.width || this.maskTexture.image.height !== mask.height) {
+      this.maskTexture.dispose();
+      this.maskTexture = new THREE.DataTexture(data, mask.width, mask.height, THREE.RedFormat, THREE.UnsignedByteType);
+      this.maskTexture.minFilter = THREE.LinearFilter;
+      this.maskTexture.magFilter = THREE.LinearFilter;
+    } else {
+      this.maskTexture.image.data = data;
+    }
+    this.maskTexture.needsUpdate = true;
+    this.hasMask = 1;
+    this.syncMaskUniforms();
   }
 
   setExpression(state: ExpressionState, now = performance.now()): void {
@@ -148,7 +244,8 @@ export class FireworksSystem {
       this.nextLaunchAt = now + randomBetween(80, 160);
       this.lastStyle = 'peony';
       this.previousTarget = undefined;
-      this.willowColorCursor = Math.floor(Math.random() * WILLOW_COLORS.length);
+      this.sessionPalette = SESSION_PALETTES[this.paletteCursor % SESSION_PALETTES.length];
+      this.paletteCursor += 1;
     }
     if (state !== 'laugh' && this.expression === 'laugh') this.nextLaunchAt = Number.POSITIVE_INFINITY;
     this.expression = state;
@@ -167,7 +264,7 @@ export class FireworksSystem {
       if (!particle.active) continue;
       particle.life -= dt;
       particle.collisionCooldown = Math.max(0, particle.collisionCooldown - dt);
-      if (particle.life <= 0 || particle.y > 1.24 || particle.x < -0.2 || particle.x > 1.2) {
+      if (particle.life <= 0 || particle.y > 1.45 || particle.x < -0.24 || particle.x > 1.24) {
         particle.active = false;
         continue;
       }
@@ -187,12 +284,13 @@ export class FireworksSystem {
       if (particle.kind === 'rocket' && (particle.y <= particle.targetY || particle.vy >= 0)) {
         const { x, y, style } = particle;
         particle.active = false;
-        this.spawnBurst(x, y, style);
+        const safePoint = this.collisionField.findSafeBurstPoint({ x, y });
+        if (safePoint) this.spawnBurst(safePoint.x, safePoint.y, style);
         continue;
       }
 
       if ((particle.kind === 'spark' || particle.kind === 'ember') && particle.collisionCooldown <= 0) {
-        const hit = this.collisionField.resolveHead(particle, 0.5, 0.78, 0.32);
+        const hit = this.collisionField.resolveSilhouette(particle, 0.5, 0.78, 0.32);
         if (hit) {
           particle.collisionCooldown = 0.1;
           if (particle.splitGeneration === 0) this.spawnCollisionSparks(particle, hit);
@@ -208,7 +306,11 @@ export class FireworksSystem {
     this.trailsGeometry.dispose();
     this.pointsMaterial.dispose();
     this.trailsMaterial.dispose();
+    this.glowPointsMaterial.dispose();
+    this.glowTrailsMaterial.dispose();
+    this.maskTexture.dispose();
     this.object.clear();
+    this.glowObject.clear();
   }
 
   private updateLaunches(now: number): void {
@@ -217,27 +319,42 @@ export class FireworksSystem {
     if (style !== this.lastStyle) {
       this.lastStyle = style;
       this.launchGroup(style);
-      this.nextLaunchAt = now + randomBetween(420, 560);
+      this.nextLaunchAt = now + randomBetween(720, 900);
       return;
     }
     if (now < this.nextLaunchAt) return;
     this.launchGroup(style);
-    this.nextLaunchAt = now + (style === 'peony' ? randomBetween(450, 650) : randomBetween(420, 560));
+    this.nextLaunchAt = now + (style === 'peony' ? randomBetween(450, 650) : randomBetween(720, 900));
   }
 
   private launchGroup(style: FireworkStyle): void {
     const count = style === 'willow' ? this.profile.willowLaunches : 1;
     for (let index = 0; index < count; index += 1) {
-      const target = sampleRocketTarget(Math.random, this.previousTarget);
+      const target = this.sampleSafeRocketTarget();
+      if (!target) continue;
       this.previousTarget = target;
-      this.spawnRocket(style, target, index * 0.018);
+      this.spawnRocket(style, target);
     }
   }
 
-  private spawnRocket(style: FireworkStyle, target: RocketTarget, horizontalOffset: number): void {
+  private sampleSafeRocketTarget(): RocketTarget | null {
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const target = sampleRocketTarget(Math.random, this.previousTarget);
+      const start = { x: target.x, y: 1.06 };
+      if (this.collisionField.isBurstPointSafe({ x: target.x, y: target.apexY }) && this.collisionField.isCorridorSafe(start, { x: target.x, y: target.apexY })) return target;
+    }
+    const preferred = this.previousTarget
+      ? { x: this.previousTarget.x, y: this.previousTarget.apexY }
+      : { x: Math.random() < 0.5 ? 0.12 : 0.88, y: 0.22 };
+    const fallback = this.collisionField.findSafeBurstPoint(preferred);
+    if (!fallback || !this.collisionField.isCorridorSafe({ x: fallback.x, y: 1.06 }, fallback, 0.018)) return null;
+    return { x: fallback.x, apexY: fallback.y };
+  }
+
+  private spawnRocket(style: FireworkStyle, target: RocketTarget): void {
     const particle = this.acquire();
     if (!particle) return;
-    const startX = Math.max(0.08, Math.min(0.92, target.x + horizontalOffset));
+    const startX = target.x;
     const startY = 1.06;
     const flightTime = randomBetween(0.62, 0.82);
     const distance = startY - target.apexY;
@@ -266,20 +383,22 @@ export class FireworksSystem {
     this.spawnFlash(x, y, style);
     this.spawnSmoke(x, y, style);
     const sparkCount = style === 'peony' ? this.profile.peonySparks : this.profile.willowSparks;
-    const willowColor = WILLOW_COLORS[this.willowColorCursor++ % WILLOW_COLORS.length];
-    const petals = 18;
+    const palette = this.sessionPalette;
+    const petals = style === 'peony' ? 42 : 54;
     for (let index = 0; index < sparkCount; index += 1) {
       const particle = this.acquire();
       if (!particle) break;
       const angle = style === 'peony'
-        ? ((index % petals) / petals) * Math.PI * 2 + randomBetween(-0.14, 0.14)
+        ? ((index % petals) / petals) * Math.PI * 2 + randomBetween(-0.085, 0.085)
         : Math.random() * Math.PI * 2;
       const speed = style === 'peony'
         ? randomBetween(0.18, 0.5) * randomBetween(0.86, 1.12)
         : randomBetween(0.13, 0.34);
-      const trailColor = style === 'peony'
-        ? PEONY_PINK.clone().offsetHSL(randomBetween(-0.018, 0.018), randomBetween(-0.05, 0.05), randomBetween(-0.06, 0.08))
-        : willowColor.clone().offsetHSL(randomBetween(-0.012, 0.012), 0, randomBetween(-0.05, 0.08));
+      const trailColor = palette.main.clone().offsetHSL(
+        randomBetween(-0.018, 0.018),
+        randomBetween(-0.04, 0.04),
+        randomBetween(-0.07, 0.1),
+      );
       this.activate(particle, {
         kind: 'spark',
         style,
@@ -287,16 +406,16 @@ export class FireworksSystem {
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        life: style === 'peony' ? randomBetween(1.2, 2) : randomBetween(2.45, 3.5),
-        size: style === 'peony' ? randomBetween(2.4, 4.4) : randomBetween(2.1, 3.8),
-        gravity: style === 'peony' ? randomBetween(0.24, 0.36) : randomBetween(0.3, 0.42),
-        drag: style === 'peony' ? 0.22 : 0.18,
+        life: style === 'peony' ? randomBetween(3.5, 4.8) : randomBetween(5, 7),
+        size: style === 'peony' ? randomBetween(2, 3.8) : randomBetween(1.8, 3.4),
+        gravity: style === 'peony' ? randomBetween(0.09, 0.16) : randomBetween(0.12, 0.2),
+        drag: style === 'peony' ? 0.32 : 0.28,
         targetY: 0,
-        trailLimit: style === 'peony' ? Math.min(11, this.profile.trailPoints) : this.profile.trailPoints,
-        trailOpacity: style === 'peony' ? 0.88 : 0.76,
+        trailLimit: style === 'peony' ? Math.min(28, this.profile.trailPoints) : this.profile.trailPoints,
+        trailOpacity: style === 'peony' ? 0.9 : 0.82,
         splitGeneration: 0,
         color: trailColor,
-        headColor: style === 'peony' ? PEONY_MINT : trailColor,
+        headColor: palette.tip,
       });
     }
   }
@@ -319,7 +438,7 @@ export class FireworksSystem {
       trailLimit: 1,
       trailOpacity: 0,
       splitGeneration: 1,
-      color: style === 'peony' ? PEONY_VIOLET : ROCKET_WHITE,
+      color: this.sessionPalette.core,
       headColor: ROCKET_WHITE,
     });
   }
@@ -328,7 +447,7 @@ export class FireworksSystem {
     for (let index = 0; index < this.profile.smokePuffs; index += 1) {
       const particle = this.acquire();
       if (!particle) return;
-      const smokeColor = style === 'peony' ? new THREE.Color('#756A91') : new THREE.Color('#8A8179');
+      const smokeColor = this.sessionPalette.smoke;
       this.activate(particle, {
         kind: 'smoke',
         style,
@@ -489,6 +608,13 @@ export class FireworksSystem {
     this.trailsGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(trailVertices * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.trailsGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(trailVertices), 1).setUsage(THREE.DynamicDrawUsage));
     this.trailsGeometry.setDrawRange(0, 0);
+  }
+
+  private syncMaskUniforms(): void {
+    for (const material of [this.pointsMaterial, this.trailsMaterial, this.glowPointsMaterial, this.glowTrailsMaterial]) {
+      material.uniforms.uMask.value = this.maskTexture;
+      material.uniforms.uHasMask.value = this.hasMask;
+    }
   }
 
   private syncGeometry(): void {

@@ -60,4 +60,33 @@ describe('CollisionField', () => {
     expect(hit!.bodyVelocity.x).toBeGreaterThan(0);
     expect(particle.vx).toBeGreaterThan(0);
   });
+
+  it('rejects burst points and launch corridors near the segmented person', () => {
+    const width = 40;
+    const height = 40;
+    const values = new Float32Array(width * height);
+    for (let y = 8; y < 36; y += 1) for (let x = 15; x < 25; x += 1) values[y * width + x] = 1;
+    const field = new CollisionField();
+    field.update([], { width, height, values }, 100);
+
+    expect(field.isBurstPointSafe({ x: 0.5, y: 0.3 })).toBe(false);
+    expect(field.isBurstPointSafe({ x: 0.12, y: 0.2 })).toBe(true);
+    expect(field.isCorridorSafe({ x: 0.5, y: 1.05 }, { x: 0.5, y: 0.18 })).toBe(false);
+    expect(field.isCorridorSafe({ x: 0.1, y: 1.05 }, { x: 0.1, y: 0.18 })).toBe(true);
+  });
+
+  it('reflects a fast spark from the full segmentation silhouette', () => {
+    const width = 32;
+    const height = 32;
+    const values = new Float32Array(width * height);
+    for (let y = 8; y < 28; y += 1) for (let x = 11; x < 21; x += 1) values[y * width + x] = 1;
+    const field = new CollisionField();
+    field.update([], { width, height, values }, 100);
+    const particle = { x: 0.4, y: 0.5, previousX: 0.8, previousY: 0.5, vx: -1.4, vy: 0 };
+
+    const hit = field.resolveSilhouette(particle);
+
+    expect(hit).not.toBeNull();
+    expect(particle.vx).toBeGreaterThan(0);
+  });
 });

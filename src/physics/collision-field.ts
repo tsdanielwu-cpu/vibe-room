@@ -112,6 +112,44 @@ export class CollisionField {
     this.mask = undefined;
   }
 
+  isBurstPointSafe(point: Vec2, margin = 0.065): boolean {
+    if (point.x < 0.055 || point.x > 0.945 || point.y < 0.055 || point.y > 0.58) return false;
+    return !this.isOccupied(point.x, point.y, margin);
+  }
+
+  isCorridorSafe(start: Vec2, end: Vec2, radius = 0.028): boolean {
+    const samples = 24;
+    for (let index = 2; index <= samples; index += 1) {
+      const t = index / samples;
+      const x = start.x + (end.x - start.x) * t;
+      const y = start.y + (end.y - start.y) * t;
+      if (y > 1 || y < 0) continue;
+      if (this.isOccupied(x, y, radius)) return false;
+    }
+    return true;
+  }
+
+  findSafeBurstPoint(preferred: Vec2): Vec2 | null {
+    const offsets: Vec2[] = [
+      { x: 0, y: 0 }, { x: -0.08, y: 0 }, { x: 0.08, y: 0 },
+      { x: -0.16, y: -0.03 }, { x: 0.16, y: -0.03 },
+      { x: -0.24, y: -0.07 }, { x: 0.24, y: -0.07 },
+      { x: 0, y: -0.12 },
+    ];
+    for (const offset of offsets) {
+      const point = {
+        x: Math.max(0.06, Math.min(0.94, preferred.x + offset.x)),
+        y: Math.max(0.06, Math.min(0.56, preferred.y + offset.y)),
+      };
+      if (this.isBurstPointSafe(point)) return point;
+    }
+    const fallback = [
+      { x: 0.1, y: 0.18 }, { x: 0.9, y: 0.18 },
+      { x: 0.16, y: 0.32 }, { x: 0.84, y: 0.32 },
+    ];
+    return fallback.find((point) => this.isBurstPointSafe(point, 0.045)) ?? null;
+  }
+
   resolve(particle: MovingParticle, restitution = 0.55): boolean {
     for (const collider of this.colliders) {
       const center = collider.kind === 'capsule'
@@ -164,17 +202,29 @@ export class CollisionField {
     const hit = this.sweptEllipseHit(particle, ellipse);
     if (!hit) return null;
 
-    particle.x = hit.point.x + hit.normal.x * 0.0015;
-    particle.y = hit.point.y + hit.normal.y * 0.0015;
-    const relativeX = particle.vx - hit.bodyVelocity.x * bodyMomentum;
-    const relativeY = particle.vy - hit.bodyVelocity.y * bodyMomentum;
-    const normalSpeed = relativeX * hit.normal.x + relativeY * hit.normal.y;
-    const tangentX = relativeX - normalSpeed * hit.normal.x;
-    const tangentY = relativeY - normalSpeed * hit.normal.y;
-    const outgoingNormal = normalSpeed < 0 ? -normalSpeed * restitution : normalSpeed;
-    particle.vx = tangentX * tangentRetention + hit.normal.x * outgoingNormal + hit.bodyVelocity.x * bodyMomentum;
-    particle.vy = tangentY * tangentRetention + hit.normal.y * outgoingNormal + hit.bodyVelocity.y * bodyMomentum;
+    this.applyDetailedReflection(particle, hit, restitution, tangentRetention, bodyMomentum);
     return hit;
+  }
+
+  resolveSilhouette(
+    particle: MovingParticle,
+    restitution = 0.5,
+    tangentRetention = 0.78,
+    bodyMomentum = 0.32,
+  ): CollisionHit | null {
+    const maskHit = this.sweptMaskHit(particle);
+    if (maskHit) {
+      this.applyDetailedReflection(particle, maskHit, restitution, tangentRetention, bodyMomentum);
+      return maskHit;
+    }
+
+    for (const collider of this.colliders) {
+      const hit = this.sweptColliderHit(particle, collider);
+      if (!hit) continue;
+      this.applyDetailedReflection(particle, hit, restitution, tangentRetention, bodyMomentum);
+      return hit;
+    }
+    return null;
   }
 
   private reflect(particle: MovingParticle, nx: number, ny: number, bodyVelocity: Vec2, restitution: number): void {
@@ -228,19 +278,130 @@ export class CollisionField {
     };
   }
 
+  private sweptMaskHit(particle: MovingParticle): CollisionHit | null {
+    if (!this.mask) return null;
+    const travel = Math.hypot(particle.x - particle.previousX, particle.y - particle.previousY);
+    const steps = Math.max(4, Math.min(18, Math.ceil(travel / 0.012)));
+    let outsideT = 0;
+    for (let index = 1; index <= steps; index += 1) {
+      const t = index / steps;
+      const x = particle.previousX + (particle.x - particle.previousX) * t;
+      const y = particle.previousY + (particle.y - particle.previousY) * t;
+      if (this.maskValue(x, y) < 0.55) {
+        outsideT = t;
+        continue;
+      }
+      let low = outsideT;
+      let high = t;
+      for (let iteration = 0; iteration < 6; iteration += 1) {
+        const middle = (low + high) / 2;
+        const mx = particle.previousX + (particle.x - particle.previousX) * middle;
+        const my = particle.previousY + (particle.y - particle.previousY) * middle;
+        if (this.maskValue(mx, my) >= 0.55) high = middle;
+        else low = middle;
+      }
+      const point = {
+        x: particle.previousX + (particle.x - particle.previousX) * high,
+        y: particle.previousY + (particle.y - particle.previousY) * high,
+      };
+      const normal = this.maskNormal(point.x, point.y) ?? { x: 0, y: -1 };
+      return { point, normal, bodyVelocity: this.nearestBodyVelocity(point) };
+    }
+    return null;
+  }
+
+  private sweptColliderHit(particle: MovingParticle, collider: Collider): CollisionHit | null {
+    if (collider.kind === 'circle' || collider.kind === 'ellipse') {
+      const ellipse: EllipseCollider = collider.kind === 'ellipse'
+        ? collider
+        : { kind: 'ellipse', center: collider.center, radiusX: collider.radius, radiusY: collider.radius, velocity: collider.velocity, role: 'head' };
+      return this.sweptEllipseHit(particle, ellipse);
+    }
+    const steps = 10;
+    for (let index = 1; index <= steps; index += 1) {
+      const t = index / steps;
+      const point = {
+        x: particle.previousX + (particle.x - particle.previousX) * t,
+        y: particle.previousY + (particle.y - particle.previousY) * t,
+      };
+      const center = closestPoint(point, collider.start, collider.end);
+      const dx = point.x - center.x;
+      const dy = point.y - center.y;
+      const length = Math.hypot(dx, dy);
+      if (length > collider.radius || length === 0) continue;
+      return {
+        point: { x: center.x + (dx / length) * collider.radius, y: center.y + (dy / length) * collider.radius },
+        normal: { x: dx / length, y: dy / length },
+        bodyVelocity: collider.velocity,
+      };
+    }
+    return null;
+  }
+
+  private applyDetailedReflection(
+    particle: MovingParticle,
+    hit: CollisionHit,
+    restitution: number,
+    tangentRetention: number,
+    bodyMomentum: number,
+  ): void {
+    particle.x = hit.point.x + hit.normal.x * 0.0015;
+    particle.y = hit.point.y + hit.normal.y * 0.0015;
+    const relativeX = particle.vx - hit.bodyVelocity.x * bodyMomentum;
+    const relativeY = particle.vy - hit.bodyVelocity.y * bodyMomentum;
+    const normalSpeed = relativeX * hit.normal.x + relativeY * hit.normal.y;
+    const tangentX = relativeX - normalSpeed * hit.normal.x;
+    const tangentY = relativeY - normalSpeed * hit.normal.y;
+    const outgoingNormal = normalSpeed < 0 ? -normalSpeed * restitution : normalSpeed;
+    particle.vx = tangentX * tangentRetention + hit.normal.x * outgoingNormal + hit.bodyVelocity.x * bodyMomentum;
+    particle.vy = tangentY * tangentRetention + hit.normal.y * outgoingNormal + hit.bodyVelocity.y * bodyMomentum;
+  }
+
+  private isOccupied(x: number, y: number, margin: number): boolean {
+    const offsets: Vec2[] = [
+      { x: 0, y: 0 },
+      { x: margin, y: 0 }, { x: -margin, y: 0 }, { x: 0, y: margin }, { x: 0, y: -margin },
+      { x: margin * 0.72, y: margin * 0.72 }, { x: -margin * 0.72, y: margin * 0.72 },
+      { x: margin * 0.72, y: -margin * 0.72 }, { x: -margin * 0.72, y: -margin * 0.72 },
+    ];
+    if (this.mask && offsets.some((offset) => this.maskValue(x + offset.x, y + offset.y) >= 0.45)) return true;
+    return this.colliders.some((collider) => {
+      if (collider.kind === 'ellipse') {
+        const dx = (x - collider.center.x) / (collider.radiusX + margin);
+        const dy = (y - collider.center.y) / (collider.radiusY + margin);
+        return dx * dx + dy * dy <= 1;
+      }
+      const center = collider.kind === 'circle' ? collider.center : closestPoint({ x, y }, collider.start, collider.end);
+      return distance({ x, y }, center) <= collider.radius + margin;
+    });
+  }
+
+  private nearestBodyVelocity(point: Vec2): Vec2 {
+    let best: { distance: number; velocity: Vec2 } | undefined;
+    for (const collider of this.colliders) {
+      const center = collider.kind === 'capsule' ? closestPoint(point, collider.start, collider.end) : collider.center;
+      const candidate = distance(point, center);
+      if (!best || candidate < best.distance) best = { distance: candidate, velocity: collider.velocity };
+    }
+    return best?.velocity ?? { x: 0, y: 0 };
+  }
+
+  private maskValue(x: number, y: number): number {
+    const mask = this.mask;
+    if (!mask || x < 0 || x > 1 || y < 0 || y > 1) return 0;
+    const px = Math.max(0, Math.min(mask.width - 1, Math.round((1 - x) * (mask.width - 1))));
+    const py = Math.max(0, Math.min(mask.height - 1, Math.round(y * (mask.height - 1))));
+    return mask.values[py * mask.width + px] ?? 0;
+  }
+
   private maskNormal(x: number, y: number): Vec2 | null {
     const mask = this.mask;
     if (!mask || x < 0 || x > 1 || y < 0 || y > 1) return null;
-    const sample = (sx: number, sy: number) => {
-      const px = Math.max(0, Math.min(mask.width - 1, Math.round((1 - sx) * (mask.width - 1))));
-      const py = Math.max(0, Math.min(mask.height - 1, Math.round(sy * (mask.height - 1))));
-      return mask.values[py * mask.width + px] ?? 0;
-    };
-    if (sample(x, y) < 0.55) return null;
+    if (this.maskValue(x, y) < 0.45) return null;
     const stepX = 1 / mask.width;
     const stepY = 1 / mask.height;
-    const gx = sample(x - stepX, y) - sample(x + stepX, y);
-    const gy = sample(x, y - stepY) - sample(x, y + stepY);
+    const gx = this.maskValue(x - stepX, y) - this.maskValue(x + stepX, y);
+    const gy = this.maskValue(x, y - stepY) - this.maskValue(x, y + stepY);
     const length = Math.hypot(gx, gy);
     if (length < 0.001) return { x: 0, y: -1 };
     return { x: gx / length, y: gy / length };

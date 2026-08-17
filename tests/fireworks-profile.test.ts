@@ -24,7 +24,10 @@ describe('fireworks profile', () => {
     const high = getFireworksProfile('high');
     expect(low.collisionSplitMin).toBeGreaterThanOrEqual(2);
     expect(standard.collisionSplitMax).toBe(5);
+    expect(high.collisionSplitMax).toBe(6);
     expect(high.peonySparks).toBeGreaterThan(standard.peonySparks);
     expect(high.trailPoints).toBeGreaterThan(standard.trailPoints);
+    expect(high.peonySparks).toBeGreaterThanOrEqual(500);
+    expect(standard.peonySparks).toBeGreaterThanOrEqual(320);
   });
 });
