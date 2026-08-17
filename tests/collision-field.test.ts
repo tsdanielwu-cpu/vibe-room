@@ -24,4 +24,40 @@ describe('CollisionField', () => {
     const particle = { x: 0.66, y: 0.66, previousX: 0.66, previousY: 0.55, vx: 0, vy: 0.4 };
     expect(field.resolve(particle)).toBe(true);
   });
+
+  it('continuously detects a fast spark crossing the face ellipse', () => {
+    const face = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5, z: 0 })) as NormalizedLandmark[];
+    face[10] = { x: 0.5, y: 0.3, z: 0 };
+    face[152] = { x: 0.5, y: 0.7, z: 0 };
+    face[234] = { x: 0.65, y: 0.5, z: 0 };
+    face[454] = { x: 0.35, y: 0.5, z: 0 };
+    const field = new CollisionField();
+    field.update([], undefined, 100, face);
+    const particle = { x: 0.35, y: 0.5, previousX: 0.7, previousY: 0.5, vx: -1.2, vy: 0 };
+
+    const hit = field.resolveHead(particle);
+
+    expect(hit).not.toBeNull();
+    expect(particle.vx).toBeGreaterThan(0);
+    expect(hit?.normal.x).toBeGreaterThan(0);
+  });
+
+  it('transfers tracked head motion into the reflected spark', () => {
+    const first = blankLandmarks();
+    first[7] = { x: 0.56, y: 0.3, z: 0, visibility: 1 };
+    first[8] = { x: 0.44, y: 0.3, z: 0, visibility: 1 };
+    const second = blankLandmarks();
+    second[7] = { x: 0.5, y: 0.3, z: 0, visibility: 1 };
+    second[8] = { x: 0.38, y: 0.3, z: 0, visibility: 1 };
+    const field = new CollisionField();
+    field.update(first, undefined, 100);
+    field.update(second, undefined, 200);
+    const particle = { x: 0.5, y: 0.3, previousX: 0.7, previousY: 0.3, vx: -0.3, vy: 0 };
+
+    const hit = field.resolveHead(particle, 0.5, 0.78, 0.4);
+
+    expect(hit).not.toBeNull();
+    expect(hit!.bodyVelocity.x).toBeGreaterThan(0);
+    expect(particle.vx).toBeGreaterThan(0);
+  });
 });

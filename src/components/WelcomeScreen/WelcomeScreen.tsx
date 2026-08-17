@@ -19,7 +19,7 @@ export function WelcomeScreen({ loading, error, onStart, onDebugStart }: Welcome
     <div className="welcome-copy">
       <p className="welcome-kicker">AR EXPRESSION PLAYGROUND</p>
       <h1 id="welcome-title">让表情<br />改变天气</h1>
-      <p className="welcome-body">微笑时下雨，大笑时烟花绽放。抬手与粒子直接互动。</p>
+      <p className="welcome-body">微笑时下雨，大笑时烟花绽放。摆动头部与火花直接互动。</p>
       {error && <div className="inline-error" role="alert"><strong>无法开始体验</strong><span>{error}</span></div>}
       <button className="primary-button" type="button" onClick={onStart} disabled={loading}>
         <Camera size={20} weight="fill" />

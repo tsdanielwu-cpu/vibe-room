@@ -52,8 +52,6 @@ export class CameraCompositePass {
   private readonly geometry = new THREE.PlaneGeometry(2, 2);
   private readonly material: THREE.ShaderMaterial;
   private readonly texture: THREE.VideoTexture;
-  private width = 1;
-  private height = 1;
 
   constructor(private readonly video: HTMLVideoElement) {
     this.texture = new THREE.VideoTexture(video);
@@ -80,9 +78,7 @@ export class CameraCompositePass {
   }
 
   resize(width: number, height: number): void {
-    this.width = Math.max(1, width);
-    this.height = Math.max(1, height);
-    this.material.uniforms.uResolution.value.set(this.width, this.height);
+    this.material.uniforms.uResolution.value.set(Math.max(1, width), Math.max(1, height));
   }
 
   render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, now: number): void {
@@ -91,7 +87,6 @@ export class CameraCompositePass {
     this.material.uniforms.uTime.value = now * 0.001;
     if (hasVideo) this.material.uniforms.uVideoSize.value.set(this.video.videoWidth, this.video.videoHeight);
     renderer.setRenderTarget(target);
-    renderer.setViewport(0, 0, this.width, this.height);
     renderer.clear(true, true, true);
     renderer.render(this.scene, this.camera);
   }

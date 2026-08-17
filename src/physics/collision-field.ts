@@ -10,14 +10,20 @@ export interface MovingParticle {
   vy: number;
 }
 
-interface CircleCollider { kind: 'circle'; center: Vec2; radius: number; velocity: Vec2 }
-interface CapsuleCollider { kind: 'capsule'; start: Vec2; end: Vec2; radius: number; velocity: Vec2 }
-type Collider = CircleCollider | CapsuleCollider;
+export interface CollisionHit { point: Vec2; normal: Vec2; bodyVelocity: Vec2 }
+
+interface CircleCollider { kind: 'circle'; center: Vec2; radius: number; velocity: Vec2; role: 'head' | 'body' }
+interface EllipseCollider { kind: 'ellipse'; center: Vec2; radiusX: number; radiusY: number; velocity: Vec2; role: 'head' }
+interface CapsuleCollider { kind: 'capsule'; start: Vec2; end: Vec2; radius: number; velocity: Vec2; role: 'body' }
+type Collider = CircleCollider | EllipseCollider | CapsuleCollider;
 
 const visible = (landmark?: NormalizedLandmark) => Boolean(landmark && (landmark.visibility ?? 1) > 0.45);
 const midpoint = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const mirrored = (landmark: NormalizedLandmark): Vec2 => ({ x: 1 - landmark.x, y: landmark.y });
+const centerOf = (collider: Collider): Vec2 => collider.kind === 'capsule'
+  ? midpoint(collider.start, collider.end)
+  : collider.center;
 
 const closestPoint = (point: Vec2, start: Vec2, end: Vec2): Vec2 => {
   const dx = end.x - start.x;
@@ -33,25 +39,49 @@ export class CollisionField {
   private mask?: SegmentationMaskData;
   private updatedAt = 0;
 
-  update(landmarks: NormalizedLandmark[], mask: SegmentationMaskData | undefined, timestamp: number): void {
+  update(
+    landmarks: NormalizedLandmark[],
+    mask: SegmentationMaskData | undefined,
+    timestamp: number,
+    faceLandmarks: NormalizedLandmark[] = [],
+  ): void {
     const next: Collider[] = [];
     const dt = this.updatedAt ? Math.max(0.001, (timestamp - this.updatedAt) / 1000) : 1 / 30;
-    const addCircle = (center: Vec2, radius: number) => {
+    const addCircle = (center: Vec2, radius: number, role: CircleCollider['role']) => {
       const previous = this.previousCenters[next.length] ?? center;
-      next.push({ kind: 'circle', center, radius, velocity: { x: (center.x - previous.x) / dt, y: (center.y - previous.y) / dt } });
+      next.push({ kind: 'circle', center, radius, role, velocity: { x: (center.x - previous.x) / dt, y: (center.y - previous.y) / dt } });
+    };
+    const addEllipse = (center: Vec2, radiusX: number, radiusY: number) => {
+      const previous = this.previousCenters[next.length] ?? center;
+      next.push({ kind: 'ellipse', center, radiusX, radiusY, role: 'head', velocity: { x: (center.x - previous.x) / dt, y: (center.y - previous.y) / dt } });
     };
     const addCapsule = (start: Vec2, end: Vec2, radius: number) => {
       const center = midpoint(start, end);
       const previous = this.previousCenters[next.length] ?? center;
-      next.push({ kind: 'capsule', start, end, radius, velocity: { x: (center.x - previous.x) / dt, y: (center.y - previous.y) / dt } });
+      next.push({ kind: 'capsule', start, end, radius, role: 'body', velocity: { x: (center.x - previous.x) / dt, y: (center.y - previous.y) / dt } });
     };
+
+    const hasFaceOval = faceLandmarks.length > 454 && [10, 152, 234, 454].every((index) => visible(faceLandmarks[index]));
+    if (hasFaceOval) {
+      const facePoint = (index: number) => mirrored(faceLandmarks[index]);
+      const top = facePoint(10);
+      const bottom = facePoint(152);
+      const left = facePoint(234);
+      const right = facePoint(454);
+      const center = { x: (left.x + right.x) / 2, y: (top.y + bottom.y) / 2 };
+      addEllipse(
+        center,
+        Math.max(0.055, Math.abs(right.x - left.x) * 0.56),
+        Math.max(0.075, Math.abs(bottom.y - top.y) * 0.56),
+      );
+    }
 
     if (landmarks.length >= 29) {
       const point = (index: number) => mirrored(landmarks[index]);
-      if (visible(landmarks[7]) && visible(landmarks[8])) {
+      if (!hasFaceOval && visible(landmarks[7]) && visible(landmarks[8])) {
         const leftEar = point(7);
         const rightEar = point(8);
-        addCircle(midpoint(leftEar, rightEar), Math.max(0.055, distance(leftEar, rightEar) * 0.72));
+        addCircle(midpoint(leftEar, rightEar), Math.max(0.055, distance(leftEar, rightEar) * 0.72), 'head');
       }
 
       const limbPairs: Array<[number, number, number]> = [
@@ -71,7 +101,7 @@ export class CollisionField {
     }
 
     this.colliders = next;
-    this.previousCenters = next.map((collider) => collider.kind === 'circle' ? collider.center : midpoint(collider.start, collider.end));
+    this.previousCenters = next.map(centerOf);
     this.mask = mask;
     this.updatedAt = timestamp;
   }
@@ -84,17 +114,30 @@ export class CollisionField {
 
   resolve(particle: MovingParticle, restitution = 0.55): boolean {
     for (const collider of this.colliders) {
-      const center = collider.kind === 'circle'
-        ? collider.center
-        : closestPoint(particle, collider.start, collider.end);
+      const center = collider.kind === 'capsule'
+        ? closestPoint(particle, collider.start, collider.end)
+        : collider.center;
       const dx = particle.x - center.x;
       const dy = particle.y - center.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > collider.radius || dist === 0) continue;
-      const nx = dx / dist;
-      const ny = dy / dist;
-      particle.x = center.x + nx * collider.radius;
-      particle.y = center.y + ny * collider.radius;
+      const scaledX = collider.kind === 'ellipse' ? dx / collider.radiusX : dx;
+      const scaledY = collider.kind === 'ellipse' ? dy / collider.radiusY : dy;
+      const dist = Math.hypot(scaledX, scaledY);
+      const radius = collider.kind === 'ellipse' ? 1 : collider.radius;
+      if (dist > radius || dist === 0) continue;
+      const boundaryX = scaledX / dist;
+      const boundaryY = scaledY / dist;
+      const rawNx = collider.kind === 'ellipse' ? boundaryX / collider.radiusX : boundaryX;
+      const rawNy = collider.kind === 'ellipse' ? boundaryY / collider.radiusY : boundaryY;
+      const normalLength = Math.hypot(rawNx, rawNy) || 1;
+      const nx = rawNx / normalLength;
+      const ny = rawNy / normalLength;
+      if (collider.kind === 'ellipse') {
+        particle.x = center.x + boundaryX * collider.radiusX;
+        particle.y = center.y + boundaryY * collider.radiusY;
+      } else {
+        particle.x = center.x + boundaryX * collider.radius;
+        particle.y = center.y + boundaryY * collider.radius;
+      }
       this.reflect(particle, nx, ny, collider.velocity, restitution);
       return true;
     }
@@ -107,6 +150,33 @@ export class CollisionField {
     return true;
   }
 
+  resolveHead(
+    particle: MovingParticle,
+    restitution = 0.5,
+    tangentRetention = 0.78,
+    bodyMomentum = 0.32,
+  ): CollisionHit | null {
+    const head = this.colliders.find((collider) => collider.role === 'head');
+    if (!head || head.kind === 'capsule') return null;
+    const ellipse: EllipseCollider = head.kind === 'ellipse'
+      ? head
+      : { kind: 'ellipse', center: head.center, radiusX: head.radius, radiusY: head.radius, velocity: head.velocity, role: 'head' };
+    const hit = this.sweptEllipseHit(particle, ellipse);
+    if (!hit) return null;
+
+    particle.x = hit.point.x + hit.normal.x * 0.0015;
+    particle.y = hit.point.y + hit.normal.y * 0.0015;
+    const relativeX = particle.vx - hit.bodyVelocity.x * bodyMomentum;
+    const relativeY = particle.vy - hit.bodyVelocity.y * bodyMomentum;
+    const normalSpeed = relativeX * hit.normal.x + relativeY * hit.normal.y;
+    const tangentX = relativeX - normalSpeed * hit.normal.x;
+    const tangentY = relativeY - normalSpeed * hit.normal.y;
+    const outgoingNormal = normalSpeed < 0 ? -normalSpeed * restitution : normalSpeed;
+    particle.vx = tangentX * tangentRetention + hit.normal.x * outgoingNormal + hit.bodyVelocity.x * bodyMomentum;
+    particle.vy = tangentY * tangentRetention + hit.normal.y * outgoingNormal + hit.bodyVelocity.y * bodyMomentum;
+    return hit;
+  }
+
   private reflect(particle: MovingParticle, nx: number, ny: number, bodyVelocity: Vec2, restitution: number): void {
     const relativeX = particle.vx - bodyVelocity.x * 0.18;
     const relativeY = particle.vy - bodyVelocity.y * 0.18;
@@ -116,6 +186,46 @@ export class CollisionField {
     particle.vy -= (1 + restitution) * toward * ny;
     particle.vx += bodyVelocity.x * 0.18;
     particle.vy += bodyVelocity.y * 0.18;
+  }
+
+  private sweptEllipseHit(particle: MovingParticle, collider: EllipseCollider): CollisionHit | null {
+    const startX = (particle.previousX - collider.center.x) / collider.radiusX;
+    const startY = (particle.previousY - collider.center.y) / collider.radiusY;
+    const endX = (particle.x - collider.center.x) / collider.radiusX;
+    const endY = (particle.y - collider.center.y) / collider.radiusY;
+    const dx = endX - startX;
+    const dy = endY - startY;
+    const a = dx * dx + dy * dy;
+    const b = 2 * (startX * dx + startY * dy);
+    const c = startX * startX + startY * startY - 1;
+    const discriminant = b * b - 4 * a * c;
+    let t = Number.NaN;
+    if (a > 1e-8 && discriminant >= 0) {
+      const root = Math.sqrt(discriminant);
+      const first = (-b - root) / (2 * a);
+      const second = (-b + root) / (2 * a);
+      if (first >= 0 && first <= 1) t = first;
+      else if (second >= 0 && second <= 1) t = second;
+    }
+
+    const endInside = endX * endX + endY * endY <= 1;
+    if (!Number.isFinite(t) && !endInside) return null;
+    const sampleX = Number.isFinite(t) ? startX + dx * t : endX;
+    const sampleY = Number.isFinite(t) ? startY + dy * t : endY;
+    const sampleLength = Math.hypot(sampleX, sampleY) || 1;
+    const unitX = sampleX / sampleLength;
+    const unitY = sampleY / sampleLength;
+    const rawNx = unitX / collider.radiusX;
+    const rawNy = unitY / collider.radiusY;
+    const normalLength = Math.hypot(rawNx, rawNy) || 1;
+    return {
+      point: {
+        x: collider.center.x + unitX * collider.radiusX,
+        y: collider.center.y + unitY * collider.radiusY,
+      },
+      normal: { x: rawNx / normalLength, y: rawNy / normalLength },
+      bodyVelocity: collider.velocity,
+    };
   }
 
   private maskNormal(x: number, y: number): Vec2 | null {

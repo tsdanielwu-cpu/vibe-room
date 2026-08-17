@@ -28,7 +28,7 @@ interface LiveRoomProps {
 const expressionCopy: Record<ExpressionState, { title: string; detail: string; prompt: string }> = {
   neutral: { title: '等待表情', detail: '看向镜头，先试着微笑', prompt: '微笑时，雨幕会从画面上方落下。' },
   smile: { title: '微笑中', detail: '雨幕已激活，继续保持', prompt: '再笑开一点，触发烟花。' },
-  laugh: { title: '大笑中', detail: '烟花正在持续绽放', prompt: '抬手推开火花，感受粒子碰撞。' },
+  laugh: { title: '大笑中', detail: '烟花正在持续绽放', prompt: '摆动头部推开火花，感受粒子分裂。' },
 };
 
 export function LiveRoom(props: LiveRoomProps) {

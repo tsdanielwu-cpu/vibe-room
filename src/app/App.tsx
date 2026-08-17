@@ -43,7 +43,7 @@ export function App() {
     setBodyTracked(result.poseLandmarks.length > 0);
     setVisionFps(result.visionFps);
     rendererRef.current?.setExpression(pausedRef.current ? 'neutral' : next.state);
-    rendererRef.current?.setTracking(result.poseLandmarks, result.mask, result.timestamp);
+    rendererRef.current?.setTracking(result.poseLandmarks, result.mask, result.timestamp, result.faceLandmarks);
   }, []);
 
   const startVisionLoop = useCallback(() => {

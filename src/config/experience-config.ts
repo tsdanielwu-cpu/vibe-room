@@ -14,13 +14,13 @@ export interface ExpressionThresholds {
 
 export const expressionThresholds: ExpressionThresholds = {
   calibrationMs: 2_000,
-  smileEnterDelta: 0.18,
-  smileExitDelta: 0.1,
-  laughSmileDelta: 0.25,
-  laughJawDelta: 0.16,
-  smileEnterMs: 280,
-  smileExitMs: 450,
-  laughEnterMs: 180,
+  smileEnterDelta: 0.085,
+  smileExitDelta: 0.04,
+  laughSmileDelta: 0.145,
+  laughJawDelta: 0.085,
+  smileEnterMs: 160,
+  smileExitMs: 380,
+  laughEnterMs: 120,
   trackingGraceMs: 300,
 };
 
