@@ -13,18 +13,20 @@ describe('fireworks profile', () => {
     expect(Math.abs(second.apexY - first.apexY)).toBeGreaterThanOrEqual(0.08);
   });
 
-  it('scales the spherical shell and ember layers within each particle budget', () => {
+  it('lowers only the visible burst particle density by one welcome-screen level', () => {
     const low = getFireworksProfile('low');
+    const soft = getFireworksProfile('soft');
     const standard = getFireworksProfile('standard');
     const high = getFireworksProfile('high');
     expect(low.shellParticles + low.emberParticles + low.coreParticles).toBeLessThan(low.maxParticles);
-    expect(high.shellParticles).toBeGreaterThan(standard.shellParticles);
-    expect(high.emberParticles).toBeGreaterThan(standard.emberParticles);
-    expect(high.trailPoints).toBeGreaterThan(standard.trailPoints);
-    expect(standard).toMatchObject({ shellParticles: 115, emberParticles: 45, trailPoints: 15 });
-    expect(high).toMatchObject({ shellParticles: 190, emberParticles: 70, trailPoints: 18 });
-    expect(standard.ribbonWidthMin).toBeGreaterThanOrEqual(5);
-    expect(high.ribbonWidthMax).toBeLessThanOrEqual(9);
-    expect(high.maxParticles).toBe(3_200);
+    expect(soft).toMatchObject({ maxParticles: 800, shellParticles: 70, emberParticles: 28 });
+    expect(standard).toMatchObject({ maxParticles: 1_200, shellParticles: 95, emberParticles: 38 });
+    expect(high).toMatchObject({ maxParticles: 1_800, shellParticles: 115, emberParticles: 45 });
+  });
+
+  it('keeps trail, ribbon and smoke styling at the selected quality', () => {
+    expect(getFireworksProfile('soft')).toMatchObject({ trailPoints: 15, ribbonWidthMin: 5, ribbonWidthMax: 8, smokePuffs: 2 });
+    expect(getFireworksProfile('standard')).toMatchObject({ trailPoints: 15, ribbonWidthMin: 5.5, ribbonWidthMax: 8.5, smokePuffs: 3 });
+    expect(getFireworksProfile('high')).toMatchObject({ trailPoints: 18, ribbonWidthMin: 6, ribbonWidthMax: 9, smokePuffs: 4 });
   });
 });

@@ -21,7 +21,24 @@ const profiles: Record<QualityPresetId, FireworksProfile> = {
   reduced: { maxParticles: 500, coreParticles: 1, shellParticles: 55, emberParticles: 20, trailPoints: 12, ribbonWidthMin: 5, ribbonWidthMax: 6.5, smokePuffs: 0 },
 };
 
-export const getFireworksProfile = (id: QualityPresetId): FireworksProfile => profiles[id];
+const particleDensityQuality: Record<QualityPresetId, QualityPresetId> = {
+  low: 'low',
+  soft: 'low',
+  standard: 'soft',
+  high: 'standard',
+  reduced: 'reduced',
+};
+
+export const getFireworksProfile = (id: QualityPresetId): FireworksProfile => {
+  const visualProfile = profiles[id];
+  const particleProfile = profiles[particleDensityQuality[id]];
+  return {
+    ...visualProfile,
+    maxParticles: particleProfile.maxParticles,
+    shellParticles: particleProfile.shellParticles,
+    emberParticles: particleProfile.emberParticles,
+  };
+};
 
 export interface RocketTarget { x: number; apexY: number }
 

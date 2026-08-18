@@ -27,7 +27,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .welcome-header { position: absolute; z-index: 2; left: 28px; right: 28px; top: 24px; display: flex; justify-content: space-between; align-items: center; }
 .privacy-chip { min-height: 36px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: var(--control-radius); padding: 0 12px; color: var(--text-muted); background: rgba(18,11,23,.58); backdrop-filter: blur(16px); font-size: 12px; }
 .welcome-content { position: absolute; z-index: 2; left: clamp(28px, 8vw, 120px); top: clamp(96px, 13vh, 140px); bottom: 24px; width: min(480px, calc(100% - 56px)); display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
-.welcome-copy { align-self: start; }
+.welcome-copy { align-self: start; transform: translateY(24px); }
 .welcome-copy h1 { margin: 0; font-size: clamp(54px, 5.4vw, 82px); line-height: 1.02; letter-spacing: -.075em; font-weight: 760; }
 .welcome-body { max-width: 32ch; margin: 18px 0 0; color: #d2c5d5; font-size: 14px; line-height: 1.6; }
 .welcome-start { min-width: 220px; min-height: 64px; margin-top: 22px; padding-inline: 27px; font-size: 17px; border-radius: 14px; }
@@ -86,6 +86,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
   .privacy-chip { font-size: 0; width: 40px; justify-content: center; padding: 0; }
   .welcome-content { left: 20px; right: 20px; top: 88px; bottom: 16px; width: auto; display: block; overflow-y: auto; scrollbar-width: none; }
   .welcome-content::-webkit-scrollbar { display: none; }
+  .welcome-copy { transform: translateY(16px); }
   .welcome-copy h1 { font-size: clamp(48px, 15vw, 66px); }
   .welcome-body { max-width: 28ch; }
   .welcome-start { width: 100%; min-height: 64px; }
