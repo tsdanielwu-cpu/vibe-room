@@ -8,15 +8,8 @@ import {
   type LottieBurstInstanceLike,
   type LottieBurstPlayOptions,
 } from './lottie-burst-instance';
+import { selectLottieQualityProfile } from './lottie-resolution-policy';
 import type { LottieAnimationData, LottieQualityProfile } from './lottie-types';
-
-export const LOTTIE_QUALITY_PROFILES: Record<QualityPresetId, LottieQualityProfile> = {
-  low: { resolution: 256, maxInstances: 2, textureFps: 24 },
-  soft: { resolution: 320, maxInstances: 3, textureFps: 30 },
-  standard: { resolution: 320, maxInstances: 3, textureFps: 30 },
-  high: { resolution: 512, maxInstances: 5, textureFps: 60 },
-  reduced: { resolution: 256, maxInstances: 2, textureFps: 20 },
-};
 
 export interface LottieBurstCommand {
   x: number;
@@ -42,7 +35,10 @@ export class LottieBurstSystem {
   private readonly palettes = createMappedLottiePalettes(source as LottieAnimationData);
   private instances: LottieBurstInstanceLike[] = [];
   private profile: LottieQualityProfile;
+  private quality: QualityPresetId;
   private viewportAspect = 1;
+  private cssWidth = 1;
+  private dpr = 1;
   private hasMask = false;
 
   constructor(
@@ -50,7 +46,8 @@ export class LottieBurstSystem {
     quality: QualityPresetId = 'standard',
     private readonly instanceFactory: InstanceFactory = createDefaultInstance,
   ) {
-    this.profile = LOTTIE_QUALITY_PROFILES[quality];
+    this.quality = quality;
+    this.profile = selectLottieQualityProfile({ quality, cssWidth: this.cssWidth, dpr: this.dpr });
     this.rebuildPool();
     this.object.renderOrder = 1;
   }
@@ -60,6 +57,7 @@ export class LottieBurstSystem {
   }
 
   get maxInstances(): number { return this.profile.maxInstances; }
+  get textureResolution(): number { return this.profile.resolution; }
 
   get hasCapacity(): boolean {
     return this.instances.some((instance) => !instance.active);
@@ -88,16 +86,18 @@ export class LottieBurstSystem {
     this.instances.forEach((instance) => instance.setMask(texture, hasMask));
   }
 
-  setViewport(width: number, height: number): void {
-    this.viewportAspect = Math.max(1, width) / Math.max(1, height);
+  setViewport(width: number, height: number, dpr = 1): void {
+    this.cssWidth = Math.max(1, Number.isFinite(width) ? width : 1);
+    const cssHeight = Math.max(1, Number.isFinite(height) ? height : 1);
+    this.dpr = Math.max(1, Number.isFinite(dpr) ? dpr : 1);
+    this.viewportAspect = this.cssWidth / cssHeight;
+    this.applyProfile(selectLottieQualityProfile({ quality: this.quality, cssWidth: this.cssWidth, dpr: this.dpr }));
     this.instances.forEach((instance) => instance.setViewportAspect(this.viewportAspect));
   }
 
   setQuality(id: QualityPresetId): void {
-    const next = LOTTIE_QUALITY_PROFILES[id];
-    if (next === this.profile) return;
-    this.profile = next;
-    this.rebuildPool();
+    this.quality = id;
+    this.applyProfile(selectLottieQualityProfile({ quality: id, cssWidth: this.cssWidth, dpr: this.dpr }));
   }
 
   dispose(): void {
@@ -117,5 +117,15 @@ export class LottieBurstSystem {
       this.instances.push(instance);
       this.object.add(instance.object);
     }
+  }
+
+  private applyProfile(next: LottieQualityProfile): void {
+    if (
+      next.resolution === this.profile.resolution
+      && next.maxInstances === this.profile.maxInstances
+      && next.textureFps === this.profile.textureFps
+    ) return;
+    this.profile = next;
+    this.rebuildPool();
   }
 }

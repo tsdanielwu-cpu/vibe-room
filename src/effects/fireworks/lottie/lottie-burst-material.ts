@@ -41,6 +41,7 @@ export const createLottieBurstMaterial = (
   depthTest: false,
   depthWrite: false,
   blending: THREE.AdditiveBlending,
+  premultipliedAlpha: true,
   toneMapped: false,
 });
 
@@ -52,4 +53,3 @@ export const setLottieBurstMask = (
   material.uniforms.uMask.value = texture;
   material.uniforms.uHasMask.value = hasMask ? 1 : 0;
 };
-

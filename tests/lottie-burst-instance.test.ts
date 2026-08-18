@@ -47,4 +47,12 @@ describe('LottieBurstInstance', () => {
     expect(instance.object.scale.x).toBeCloseTo(0.8);
     expect(instance.object.scale.y).toBeCloseTo(0.8 * (16 / 9));
   });
+
+  it('uses a premultiplied canvas texture for cleaner additive edges', () => {
+    const instance = new LottieBurstInstance(512, 30, new THREE.Texture(), { loadAnimation: () => createHandle() });
+    const material = instance.object.material;
+    const texture = material.uniforms.uLottie.value as THREE.CanvasTexture;
+    expect(texture.premultiplyAlpha).toBe(true);
+    expect(material.premultipliedAlpha).toBe(true);
+  });
 });

@@ -82,6 +82,7 @@ export class LottieBurstInstance implements LottieBurstInstanceLike {
     this.texture.magFilter = THREE.LinearFilter;
     this.texture.generateMipmaps = false;
     this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.premultiplyAlpha = true;
     this.material = createLottieBurstMaterial(this.texture, maskTexture);
     this.object = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.material);
     this.object.visible = false;

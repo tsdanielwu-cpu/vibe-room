@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  LOTTIE_QUALITY_PROFILES,
   LottieBurstSystem,
 } from '../src/effects/fireworks/lottie/lottie-burst-system';
 import type {
@@ -30,12 +29,6 @@ class FakeInstance implements LottieBurstInstanceLike {
 }
 
 describe('LottieBurstSystem', () => {
-  it('uses the approved mobile and desktop instance budgets', () => {
-    expect(LOTTIE_QUALITY_PROFILES.standard).toMatchObject({ resolution: 320, maxInstances: 3 });
-    expect(LOTTIE_QUALITY_PROFILES.high).toMatchObject({ resolution: 512, maxInstances: 5 });
-    expect(LOTTIE_QUALITY_PROFILES.low).toMatchObject({ resolution: 256, maxInstances: 2 });
-  });
-
   it('shares burst position, time and palette with a pooled instance and rejects overflow', () => {
     const instances: FakeInstance[] = [];
     const factory = (_profile: LottieQualityProfile): LottieBurstInstanceLike => {
@@ -69,5 +62,21 @@ describe('LottieBurstSystem', () => {
     expect(instances.slice(0, 2).every((instance) => instance.disposed)).toBe(true);
     expect(system.object.children).toHaveLength(3);
     expect(instances.slice(2).every((instance) => instance.maskEnabled)).toBe(true);
+  });
+
+  it('rebuilds only when the adaptive resolution crosses a bucket', () => {
+    const profiles: LottieQualityProfile[] = [];
+    const factory = (profile: LottieQualityProfile): LottieBurstInstanceLike => {
+      profiles.push({ ...profile });
+      return new FakeInstance();
+    };
+    const system = new LottieBurstSystem(new THREE.Texture(), 'standard', factory);
+    expect(profiles[0].resolution).toBe(512);
+
+    system.setViewport(1_200, 800, 1);
+    expect(profiles).toHaveLength(6);
+    expect(profiles[3].resolution).toBe(768);
+    system.setViewport(1_300, 800, 1);
+    expect(profiles).toHaveLength(6);
   });
 });
