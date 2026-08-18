@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import * as THREE from 'three';
 import './MagicRings.css';
 
 const vertexShader = `void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
@@ -32,91 +31,110 @@ export function MagicRings({
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let renderer: THREE.WebGLRenderer;
-    try { renderer = new THREE.WebGLRenderer({ alpha: true, powerPreference: 'high-performance' }); } catch { return; }
-    if (!renderer.capabilities.isWebGL2) { renderer.dispose(); return; }
-    renderer.setClearColor(0x000000, 0);
-    mount.appendChild(renderer.domElement);
+    let cancelled = false;
+    let dispose = () => {};
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0.1, 10);
-    camera.position.z = 1;
-    const uniforms = {
-      uTime: { value: reducedMotion ? 1.15 : 0 }, uAttenuation: { value: attenuation },
-      uResolution: { value: new THREE.Vector2() }, uColor: { value: new THREE.Color(color) },
-      uColorTwo: { value: new THREE.Color(colorTwo) }, uLineThickness: { value: lineThickness },
-      uBaseRadius: { value: baseRadius }, uRadiusStep: { value: radiusStep }, uScaleRate: { value: scaleRate },
-      uRingCount: { value: ringCount }, uOpacity: { value: opacity }, uNoiseAmount: { value: reducedMotion ? 0 : noiseAmount },
-      uRotation: { value: rotation * Math.PI / 180 }, uRingGap: { value: ringGap }, uFadeIn: { value: fadeIn },
-      uFadeOut: { value: fadeOut }, uMouse: { value: new THREE.Vector2() }, uMouseInfluence: { value: 0 },
-      uHoverAmount: { value: 0 }, uHoverScale: { value: hoverScale }, uParallax: { value: parallax }, uBurst: { value: 0 },
-    };
-    const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true });
-    const geometry = new THREE.PlaneGeometry(1, 1);
-    const quad = new THREE.Mesh(geometry, material);
-    scene.add(quad);
+    void import('three').then((THREE) => {
+      if (cancelled) return;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let renderer: InstanceType<typeof THREE.WebGLRenderer>;
+      try { renderer = new THREE.WebGLRenderer({ alpha: true, powerPreference: 'high-performance' }); } catch { return; }
+      if (!renderer.capabilities.isWebGL2) { renderer.dispose(); return; }
+      renderer.setClearColor(0x000000, 0);
+      mount.appendChild(renderer.domElement);
 
-    const mouse = new THREE.Vector2();
-    const smoothMouse = new THREE.Vector2();
-    let hovered = false;
-    let hoverAmount = 0;
-    let burst = 0;
-    let frameId = 0;
-    let visible = true;
-    let pageVisible = !document.hidden;
-    let elapsed = 0;
-    let lastTime = performance.now();
+      const scene = new THREE.Scene();
+      const camera = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0.1, 10);
+      camera.position.z = 1;
+      const uniforms = {
+        uTime: { value: reducedMotion ? 1.15 : 0 }, uAttenuation: { value: attenuation },
+        uResolution: { value: new THREE.Vector2() }, uColor: { value: new THREE.Color(color) },
+        uColorTwo: { value: new THREE.Color(colorTwo) }, uLineThickness: { value: lineThickness },
+        uBaseRadius: { value: baseRadius }, uRadiusStep: { value: radiusStep }, uScaleRate: { value: scaleRate },
+        uRingCount: { value: ringCount }, uOpacity: { value: opacity }, uNoiseAmount: { value: reducedMotion ? 0 : noiseAmount },
+        uRotation: { value: rotation * Math.PI / 180 }, uRingGap: { value: ringGap }, uFadeIn: { value: fadeIn },
+        uFadeOut: { value: fadeOut }, uMouse: { value: new THREE.Vector2() }, uMouseInfluence: { value: 0 },
+        uHoverAmount: { value: 0 }, uHoverScale: { value: hoverScale }, uParallax: { value: parallax }, uBurst: { value: 0 },
+      };
+      const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true });
+      const geometry = new THREE.PlaneGeometry(1, 1);
+      const quad = new THREE.Mesh(geometry, material);
+      scene.add(quad);
 
-    const resize = () => {
-      const width = Math.max(1, mount.clientWidth);
-      const height = Math.max(1, mount.clientHeight);
-      const dpr = Math.min(window.devicePixelRatio, 2);
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(width, height, false);
-      uniforms.uResolution.value.set(width * dpr, height * dpr);
-      renderer.render(scene, camera);
-    };
-    const render = (time: number) => {
-      frameId = 0;
-      const dt = Math.min(time - lastTime, 100);
-      lastTime = time;
-      elapsed += dt * 0.001 * speed;
-      smoothMouse.lerp(mouse, 0.08);
-      hoverAmount += ((hovered ? 1 : 0) - hoverAmount) * 0.08;
-      burst *= 0.95;
-      uniforms.uTime.value = reducedMotion ? 1.15 : elapsed;
-      uniforms.uMouse.value.copy(smoothMouse);
-      uniforms.uMouseInfluence.value = followMouse && !reducedMotion ? mouseInfluence : 0;
-      uniforms.uHoverAmount.value = reducedMotion ? 0 : hoverAmount;
-      uniforms.uBurst.value = clickBurst && !reducedMotion ? burst : 0;
-      renderer.render(scene, camera);
-      if (!reducedMotion && visible && pageVisible) frameId = requestAnimationFrame(render);
-    };
-    const start = () => { if (!frameId && visible && pageVisible) frameId = requestAnimationFrame(render); };
-    const stop = () => { if (frameId) cancelAnimationFrame(frameId); frameId = 0; };
-    const onMove = (event: PointerEvent) => {
-      const rect = mount.getBoundingClientRect();
-      mouse.set((event.clientX - rect.left) / rect.width - 0.5, -((event.clientY - rect.top) / rect.height - 0.5));
-    };
-    const onVisibility = () => { pageVisible = !document.hidden; pageVisible ? start() : stop(); };
-    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; visible ? start() : stop(); });
-    const resizeObserver = new ResizeObserver(resize);
-    observer.observe(mount); resizeObserver.observe(mount);
-    mount.addEventListener('pointermove', onMove);
-    mount.addEventListener('pointerenter', () => { hovered = true; });
-    mount.addEventListener('pointerleave', () => { hovered = false; mouse.set(0, 0); });
-    mount.addEventListener('click', () => { burst = 1; });
-    document.addEventListener('visibilitychange', onVisibility);
-    resize(); start();
+      const mouse = new THREE.Vector2();
+      const smoothMouse = new THREE.Vector2();
+      let hovered = false;
+      let hoverAmount = 0;
+      let burst = 0;
+      let frameId = 0;
+      let visible = true;
+      let pageVisible = !document.hidden;
+      let elapsed = 0;
+      let lastTime = performance.now();
 
-    return () => {
-      stop(); observer.disconnect(); resizeObserver.disconnect();
-      document.removeEventListener('visibilitychange', onVisibility);
-      mount.removeEventListener('pointermove', onMove);
-      geometry.dispose(); material.dispose(); renderer.dispose();
-      if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
-    };
+      const resize = () => {
+        const width = Math.max(1, mount.clientWidth);
+        const height = Math.max(1, mount.clientHeight);
+        const dpr = Math.min(window.devicePixelRatio, 2);
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(width, height, false);
+        uniforms.uResolution.value.set(width * dpr, height * dpr);
+        renderer.render(scene, camera);
+      };
+      const render = (time: number) => {
+        frameId = 0;
+        const dt = Math.min(time - lastTime, 100);
+        lastTime = time;
+        elapsed += dt * 0.001 * speed;
+        smoothMouse.lerp(mouse, 0.08);
+        hoverAmount += ((hovered ? 1 : 0) - hoverAmount) * 0.08;
+        burst *= 0.95;
+        uniforms.uTime.value = reducedMotion ? 1.15 : elapsed;
+        uniforms.uMouse.value.copy(smoothMouse);
+        uniforms.uMouseInfluence.value = followMouse && !reducedMotion ? mouseInfluence : 0;
+        uniforms.uHoverAmount.value = reducedMotion ? 0 : hoverAmount;
+        uniforms.uBurst.value = clickBurst && !reducedMotion ? burst : 0;
+        renderer.render(scene, camera);
+        if (!reducedMotion && visible && pageVisible) frameId = requestAnimationFrame(render);
+      };
+      const start = () => { if (!frameId && visible && pageVisible) frameId = requestAnimationFrame(render); };
+      const stop = () => { if (frameId) cancelAnimationFrame(frameId); frameId = 0; };
+      const onMove = (event: PointerEvent) => {
+        const rect = mount.getBoundingClientRect();
+        mouse.set((event.clientX - rect.left) / rect.width - 0.5, -((event.clientY - rect.top) / rect.height - 0.5));
+      };
+      const onEnter = () => { hovered = true; };
+      const onLeave = () => { hovered = false; mouse.set(0, 0); };
+      const onClick = () => { burst = 1; };
+      const onVisibility = () => { pageVisible = !document.hidden; pageVisible ? start() : stop(); };
+      const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; visible ? start() : stop(); });
+      const resizeObserver = new ResizeObserver(resize);
+      const interactive = followMouse || clickBurst;
+      observer.observe(mount); resizeObserver.observe(mount);
+      if (interactive) {
+        mount.addEventListener('pointermove', onMove);
+        mount.addEventListener('pointerenter', onEnter);
+        mount.addEventListener('pointerleave', onLeave);
+        mount.addEventListener('click', onClick);
+      }
+      document.addEventListener('visibilitychange', onVisibility);
+      resize(); start();
+
+      dispose = () => {
+        stop(); observer.disconnect(); resizeObserver.disconnect();
+        document.removeEventListener('visibilitychange', onVisibility);
+        if (interactive) {
+          mount.removeEventListener('pointermove', onMove);
+          mount.removeEventListener('pointerenter', onEnter);
+          mount.removeEventListener('pointerleave', onLeave);
+          mount.removeEventListener('click', onClick);
+        }
+        geometry.dispose(); material.dispose(); renderer.dispose();
+        if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
+      };
+    }).catch(() => {});
+
+    return () => { cancelled = true; dispose(); };
   }, [attenuation, baseRadius, clickBurst, color, colorTwo, fadeIn, fadeOut, followMouse, hoverScale, lineThickness, mouseInfluence, noiseAmount, opacity, parallax, radiusStep, ringCount, ringGap, rotation, scaleRate, speed]);
 
   return <div ref={mountRef} className="magic-rings" style={blur > 0 ? { filter: `blur(${blur}px)` } : undefined} aria-hidden="true" />;

@@ -59,6 +59,7 @@ export class FireworkGlowPass {
   private readonly quad: THREE.Mesh;
   private readonly targetA = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
   private readonly targetB = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
+  private readonly previousClearColor = new THREE.Color();
   private quality: GlowQuality = glowQuality.standard;
   private fullWidth = 1;
   private fullHeight = 1;
@@ -121,7 +122,7 @@ export class FireworkGlowPass {
   ): void {
     if (!this.quality.enabled) return;
     const previousAutoClear = renderer.autoClear;
-    const previousColor = renderer.getClearColor(new THREE.Color());
+    renderer.getClearColor(this.previousClearColor);
     const previousAlpha = renderer.getClearAlpha();
     renderer.autoClear = true;
     renderer.setClearColor(0x000000, 0);
@@ -150,7 +151,7 @@ export class FireworkGlowPass {
     renderer.setRenderTarget(output);
     renderer.render(this.quadScene, this.camera);
     renderer.autoClear = previousAutoClear;
-    renderer.setClearColor(previousColor, previousAlpha);
+    renderer.setClearColor(this.previousClearColor, previousAlpha);
   }
 
   dispose(): void {
