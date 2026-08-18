@@ -42,4 +42,15 @@ describe('FireworkDirector', () => {
     const second = director.update(3_080)[0];
     expect(second.paletteId).not.toBe(first.paletteId);
   });
+
+  it('delays a due launch without consuming it while the Lottie pool is full', () => {
+    const director = new FireworkDirector(safeField, () => 0);
+    director.setExpression('laugh', 1_000);
+
+    expect(director.update(1_080, false)).toEqual([]);
+    expect(director.nextLaunchTime).toBe(1_200);
+    expect(director.update(1_199, true)).toEqual([]);
+    expect(director.update(1_200, true)).toHaveLength(1);
+    expect(director.paletteId).toBe('rose');
+  });
 });

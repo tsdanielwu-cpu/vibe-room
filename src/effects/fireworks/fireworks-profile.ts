@@ -12,11 +12,11 @@ export interface FireworksProfile {
 }
 
 const profiles: Record<QualityPresetId, FireworksProfile> = {
-  low: { maxParticles: 1_600, coreParticles: 1, shellParticles: 170, emberParticles: 80, trailPoints: 7, smokePuffs: 0 },
-  soft: { maxParticles: 2_800, coreParticles: 1, shellParticles: 280, emberParticles: 130, trailPoints: 8, smokePuffs: 3 },
-  standard: { maxParticles: 5_200, coreParticles: 2, shellParticles: 430, emberParticles: 200, trailPoints: 10, smokePuffs: 5 },
-  high: { maxParticles: 8_000, coreParticles: 2, shellParticles: 620, emberParticles: 300, trailPoints: 12, smokePuffs: 8 },
-  reduced: { maxParticles: 900, coreParticles: 1, shellParticles: 110, emberParticles: 50, trailPoints: 5, smokePuffs: 0 },
+  low: { maxParticles: 1_600, coreParticles: 1, shellParticles: 85, emberParticles: 35, trailPoints: 6, smokePuffs: 0 },
+  soft: { maxParticles: 2_800, coreParticles: 1, shellParticles: 130, emberParticles: 55, trailPoints: 7, smokePuffs: 2 },
+  standard: { maxParticles: 5_200, coreParticles: 1, shellParticles: 180, emberParticles: 80, trailPoints: 8, smokePuffs: 3 },
+  high: { maxParticles: 8_000, coreParticles: 1, shellParticles: 260, emberParticles: 110, trailPoints: 9, smokePuffs: 4 },
+  reduced: { maxParticles: 900, coreParticles: 1, shellParticles: 60, emberParticles: 24, trailPoints: 5, smokePuffs: 0 },
 };
 
 export const getFireworksProfile = (id: QualityPresetId): FireworksProfile => profiles[id];

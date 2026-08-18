@@ -46,6 +46,7 @@ export class EffectRenderer {
     this.fireworksSystem = new FireworksSystem(this.collisionField);
     this.fireworkGlowPass = new FireworkGlowPass(this.fireworksSystem.glowObject);
     this.scene.add(this.rainSystem.object);
+    this.scene.add(this.fireworksSystem.lottieObject);
     this.scene.add(this.fireworksSystem.object);
     this.sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
       minFilter: THREE.LinearFilter,
@@ -138,6 +139,7 @@ export class EffectRenderer {
     this.cameraPass.resize(drawingSize.x, drawingSize.y);
     this.rainGlassPass.resize(drawingSize.x, drawingSize.y);
     this.fireworkGlowPass.resize(drawingSize.x, drawingSize.y);
+    this.fireworksSystem.resize(drawingSize.x, drawingSize.y);
   }
 
   dispose(): void {

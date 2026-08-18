@@ -21,8 +21,9 @@ describe('fireworks profile', () => {
     expect(high.shellParticles).toBeGreaterThan(standard.shellParticles);
     expect(high.emberParticles).toBeGreaterThan(standard.emberParticles);
     expect(high.trailPoints).toBeGreaterThan(standard.trailPoints);
-    expect(high.shellParticles).toBeGreaterThanOrEqual(600);
-    expect(standard.shellParticles).toBeGreaterThanOrEqual(400);
+    expect(high.shellParticles).toBeGreaterThanOrEqual(250);
+    expect(standard.shellParticles).toBeGreaterThanOrEqual(175);
+    expect(standard.shellParticles).toBeLessThan(250);
     expect(high.maxParticles).toBe(8_000);
   });
 });

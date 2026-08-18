@@ -7,6 +7,7 @@ import type { SegmentationMaskData } from '../../vision/vision-types';
 import { FireworkDirector, type FireworkPaletteId } from './firework-director';
 import { FireworkSimulator, type SimulatedParticleKind } from './firework-simulator';
 import { getFireworksProfile, type FireworksProfile, type FireworkStyle, type RocketTarget } from './fireworks-profile';
+import { LottieBurstSystem } from './lottie/lottie-burst-system';
 import { generateSphericalBurst } from './spherical-burst-generator';
 
 type ParticleKind = SimulatedParticleKind;
@@ -126,6 +127,7 @@ export class FireworksSystem {
   private profile: FireworksProfile;
   private readonly director: FireworkDirector;
   private readonly simulator: FireworkSimulator;
+  private readonly lottieBursts: LottieBurstSystem;
 
   constructor(
     private readonly collisionField: CollisionField,
@@ -138,6 +140,7 @@ export class FireworksSystem {
     this.maskTexture.minFilter = THREE.LinearFilter;
     this.maskTexture.magFilter = THREE.LinearFilter;
     this.maskTexture.needsUpdate = true;
+    this.lottieBursts = new LottieBurstSystem(this.maskTexture, quality);
     const pointUniforms = (alphaScale: number, sizeScale: number) => ({
       uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
       uSizeScale: { value: sizeScale },
@@ -198,6 +201,8 @@ export class FireworksSystem {
     this.points.frustumCulled = false;
     this.glowTrails.frustumCulled = false;
     this.glowPoints.frustumCulled = false;
+    this.trails.renderOrder = 2;
+    this.points.renderOrder = 2;
     this.object.add(this.trails, this.points);
     this.glowObject.add(this.glowTrails, this.glowPoints);
     this.allocate(this.profile.maxParticles);
@@ -207,6 +212,8 @@ export class FireworksSystem {
     return this.particles.reduce((count, particle) => count + Number(particle.active), 0);
   }
 
+  get activeLottieCount(): number { return this.lottieBursts.activeCount; }
+  get lottieObject(): THREE.Object3D { return this.lottieBursts.object; }
   get occlusionTexture(): THREE.Texture { return this.maskTexture; }
   get hasOcclusionMask(): boolean { return this.hasMask > 0.5; }
 
@@ -240,10 +247,16 @@ export class FireworksSystem {
     const resize = next.maxParticles !== this.profile.maxParticles || next.trailPoints !== this.profile.trailPoints;
     this.profile = next;
     if (resize) this.allocate(next.maxParticles);
+    this.lottieBursts.setQuality(id);
+  }
+
+  resize(width: number, height: number): void {
+    this.lottieBursts.setViewport(width, height);
   }
 
   update(dt: number, now: number): void {
     this.updateLaunches(now);
+    this.lottieBursts.update(now);
     for (const particle of this.particles) {
       if (!particle.active) continue;
       const result = this.simulator.step(particle, dt, now);
@@ -252,7 +265,7 @@ export class FireworksSystem {
         const { x, y, style, paletteId } = particle;
         particle.active = false;
         const safePoint = this.collisionField.findSafeBurstPoint({ x, y });
-        if (safePoint) this.spawnBurst(safePoint.x, safePoint.y, style, paletteId);
+        if (safePoint) this.spawnBurst(safePoint.x, safePoint.y, style, paletteId, now);
         continue;
       }
       this.recordHistory(particle, dt);
@@ -267,13 +280,21 @@ export class FireworksSystem {
     this.trailsMaterial.dispose();
     this.glowPointsMaterial.dispose();
     this.glowTrailsMaterial.dispose();
+    this.lottieBursts.dispose();
     this.maskTexture.dispose();
     this.object.clear();
     this.glowObject.clear();
   }
 
   private updateLaunches(now: number): void {
-    for (const command of this.director.update(now)) this.spawnRocket(command.style, command.target, command.paletteId);
+    const inFlightRockets = this.particles.reduce(
+      (count, particle) => count + Number(particle.active && particle.kind === 'rocket'),
+      0,
+    );
+    const canReserveLottie = this.lottieBursts.activeCount + inFlightRockets < this.lottieBursts.maxInstances;
+    for (const command of this.director.update(now, canReserveLottie)) {
+      this.spawnRocket(command.style, command.target, command.paletteId);
+    }
   }
 
   private spawnRocket(style: FireworkStyle, target: RocketTarget, paletteId: FireworkPaletteId): void {
@@ -304,7 +325,14 @@ export class FireworksSystem {
     });
   }
 
-  private spawnBurst(x: number, y: number, style: FireworkStyle, paletteId: FireworkPaletteId): void {
+  private spawnBurst(
+    x: number,
+    y: number,
+    style: FireworkStyle,
+    paletteId: FireworkPaletteId,
+    now: number,
+  ): void {
+    this.lottieBursts.spawn({ x, y, paletteId, startedAt: now });
     const palette = SESSION_PALETTES[paletteId];
     this.spawnSmoke(x, y, style, paletteId);
     const seeds = generateSphericalBurst(this.profile);
@@ -477,6 +505,7 @@ export class FireworksSystem {
       material.uniforms.uMask.value = this.maskTexture;
       material.uniforms.uHasMask.value = this.hasMask;
     }
+    this.lottieBursts.setMaskTexture(this.maskTexture, this.hasMask > 0.5);
   }
 
   private syncGeometry(): void {
@@ -492,11 +521,20 @@ export class FireworksSystem {
     for (let index = 0; index < this.particles.length; index += 1) {
       const particle = this.particles[index];
       const fade = particle.active ? Math.min(1, particle.life / Math.min(0.4, particle.maxLife)) : 0;
-      const kindAlpha = particle.kind === 'smoke' ? 0.14 : particle.kind === 'flash' ? 0.92 : 1;
+      const kindAlpha = particle.kind === 'rocket'
+        ? 1
+        : particle.kind === 'flash'
+          ? 0.72
+          : particle.kind === 'shell'
+            ? 0.62
+            : particle.kind === 'ember'
+              ? 0.46
+              : 0.08;
+      const collisionBoost = particle.collisionCooldown > 0 ? 1.42 : 1;
       positions.setXYZ(index, clipX(particle.x), clipY(particle.y), 0);
       colors.setXYZ(index, particle.headColor.r, particle.headColor.g, particle.headColor.b);
       sizes.setX(index, particle.active ? particle.size : 0);
-      alphas.setX(index, fade * kindAlpha);
+      alphas.setX(index, Math.min(1, fade * kindAlpha * collisionBoost));
 
       if (!particle.active || particle.trailCount < 2 || particle.trailOpacity <= 0) continue;
       for (let segment = 0; segment < particle.trailCount - 1; segment += 1) {

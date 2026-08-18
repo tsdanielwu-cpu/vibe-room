@@ -46,8 +46,12 @@ export class FireworkDirector {
     this.expression = state;
   }
 
-  update(now: number): FireworkLaunchCommand[] {
+  update(now: number, canLaunch = true): FireworkLaunchCommand[] {
     if (this.expression !== 'laugh' || now < this.nextLaunchAt) return [];
+    if (!canLaunch) {
+      this.nextLaunchAt = now + 120;
+      return [];
+    }
     const target = this.sampleSafeTarget();
     const elapsed = now - this.laughStartedAt;
     this.nextLaunchAt = now + (elapsed >= 1_200
