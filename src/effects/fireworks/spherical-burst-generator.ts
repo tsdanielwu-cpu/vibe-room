@@ -5,6 +5,8 @@ export interface SphericalBurstBudget {
   shellParticles: number;
   emberParticles: number;
   trailPoints: number;
+  ribbonWidthMin?: number;
+  ribbonWidthMax?: number;
 }
 
 export interface SphericalParticleSeed {
@@ -30,6 +32,8 @@ export const generateSphericalBurst = (
   random: () => number = Math.random,
 ): SphericalParticleSeed[] => {
   const seeds: SphericalParticleSeed[] = [];
+  const ribbonWidthMin = budget.ribbonWidthMin ?? 5;
+  const ribbonWidthMax = budget.ribbonWidthMax ?? 9;
 
   for (let index = 0; index < budget.coreParticles; index += 1) {
     seeds.push({
@@ -47,11 +51,11 @@ export const generateSphericalBurst = (
       vx: Math.cos(phase) * speed,
       vy: Math.sin(phase) * speed * range(random, 0.88, 1.03),
       life: range(random, 3.5, 4.6),
-      size: range(random, 1.7, 3.15),
+      size: range(random, ribbonWidthMin, ribbonWidthMax),
       gravity: range(random, 0.085, 0.13),
       drag: range(random, 0.38, 0.52),
-      trailLimit: Math.max(3, Math.min(4, budget.trailPoints)),
-      trailOpacity: range(random, 0.28, 0.48),
+      trailLimit: Math.max(2, budget.trailPoints),
+      trailOpacity: range(random, 0.46, 0.72),
       shadeIndex: shade(random),
     });
   }
@@ -64,11 +68,11 @@ export const generateSphericalBurst = (
       vx: Math.cos(phase) * speed,
       vy: Math.sin(phase) * speed * range(random, 0.9, 1.08),
       life: range(random, 4.2, 5),
-      size: range(random, 0.95, 1.85),
+      size: range(random, ribbonWidthMin * 0.5, ribbonWidthMax * 0.7),
       gravity: range(random, 0.16, 0.23),
       drag: range(random, 0.28, 0.4),
-      trailLimit: Math.max(2, Math.min(3, budget.trailPoints)),
-      trailOpacity: range(random, 0.14, 0.3),
+      trailLimit: Math.max(2, budget.trailPoints),
+      trailOpacity: range(random, 0.28, 0.5),
       shadeIndex: shade(random),
     });
   }

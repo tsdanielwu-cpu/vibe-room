@@ -139,7 +139,7 @@ export class EffectRenderer {
     this.cameraPass.resize(drawingSize.x, drawingSize.y);
     this.rainGlassPass.resize(drawingSize.x, drawingSize.y);
     this.fireworkGlowPass.resize(drawingSize.x, drawingSize.y);
-    this.fireworksSystem.resize(drawingSize.x, drawingSize.y);
+    this.fireworksSystem.resize(width, height, this.renderer.getPixelRatio());
   }
 
   dispose(): void {

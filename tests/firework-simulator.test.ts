@@ -15,6 +15,7 @@ const particle = (): SimulatedFireworkParticle => ({
   drag: 0.3,
   targetY: 0,
   collisionCooldown: 0,
+  impactGlow: 0,
 });
 
 describe('FireworkSimulator', () => {
@@ -30,6 +31,7 @@ describe('FireworkSimulator', () => {
     expect(collision.resolveHead).toHaveBeenCalledWith(value, 0.78, 0.9, 0.55, 200);
     expect(collision.resolveSilhouette).not.toHaveBeenCalled();
     expect(value.collisionCooldown).toBeCloseTo(0.07);
+    expect(value.impactGlow).toBe(1);
   });
 
   it('falls back to softer full-body reflection', () => {
@@ -43,5 +45,18 @@ describe('FireworkSimulator', () => {
 
     expect(collision.resolveSilhouette).toHaveBeenCalledWith(value, 0.42, 0.9, 0.25, 200);
     expect(value.collisionCooldown).toBeCloseTo(0.07);
+    expect(value.impactGlow).toBe(1);
+  });
+
+  it('keeps the collision accent visible for roughly 320ms', () => {
+    const collision = { resolveHead: vi.fn(() => null), resolveSilhouette: vi.fn(() => null) };
+    const simulator = new FireworkSimulator(collision);
+    const value = particle();
+    value.impactGlow = 1;
+    value.collisionCooldown = 1;
+    simulator.step(value, 0.16);
+    expect(value.impactGlow).toBeCloseTo(0.5);
+    simulator.step(value, 0.16);
+    expect(value.impactGlow).toBe(0);
   });
 });

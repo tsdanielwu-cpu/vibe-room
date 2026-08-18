@@ -8,15 +8,17 @@ export interface FireworksProfile {
   shellParticles: number;
   emberParticles: number;
   trailPoints: number;
+  ribbonWidthMin: number;
+  ribbonWidthMax: number;
   smokePuffs: number;
 }
 
 const profiles: Record<QualityPresetId, FireworksProfile> = {
-  low: { maxParticles: 1_600, coreParticles: 1, shellParticles: 85, emberParticles: 35, trailPoints: 6, smokePuffs: 0 },
-  soft: { maxParticles: 2_800, coreParticles: 1, shellParticles: 130, emberParticles: 55, trailPoints: 7, smokePuffs: 2 },
-  standard: { maxParticles: 5_200, coreParticles: 1, shellParticles: 180, emberParticles: 80, trailPoints: 8, smokePuffs: 3 },
-  high: { maxParticles: 8_000, coreParticles: 1, shellParticles: 260, emberParticles: 110, trailPoints: 9, smokePuffs: 4 },
-  reduced: { maxParticles: 900, coreParticles: 1, shellParticles: 60, emberParticles: 24, trailPoints: 5, smokePuffs: 0 },
+  low: { maxParticles: 800, coreParticles: 1, shellParticles: 70, emberParticles: 28, trailPoints: 12, ribbonWidthMin: 5, ribbonWidthMax: 7, smokePuffs: 0 },
+  soft: { maxParticles: 1_200, coreParticles: 1, shellParticles: 95, emberParticles: 38, trailPoints: 15, ribbonWidthMin: 5, ribbonWidthMax: 8, smokePuffs: 2 },
+  standard: { maxParticles: 1_800, coreParticles: 1, shellParticles: 115, emberParticles: 45, trailPoints: 15, ribbonWidthMin: 5.5, ribbonWidthMax: 8.5, smokePuffs: 3 },
+  high: { maxParticles: 3_200, coreParticles: 1, shellParticles: 190, emberParticles: 70, trailPoints: 18, ribbonWidthMin: 6, ribbonWidthMax: 9, smokePuffs: 4 },
+  reduced: { maxParticles: 500, coreParticles: 1, shellParticles: 55, emberParticles: 20, trailPoints: 12, ribbonWidthMin: 5, ribbonWidthMax: 6.5, smokePuffs: 0 },
 };
 
 export const getFireworksProfile = (id: QualityPresetId): FireworksProfile => profiles[id];

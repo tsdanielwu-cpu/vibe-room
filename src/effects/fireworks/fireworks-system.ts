@@ -8,6 +8,8 @@ import { FireworkDirector, type FireworkPaletteId } from './firework-director';
 import { FireworkSimulator, type SimulatedParticleKind } from './firework-simulator';
 import { getFireworksProfile, type FireworksProfile, type FireworkStyle, type RocketTarget } from './fireworks-profile';
 import { LottieBurstSystem } from './lottie/lottie-burst-system';
+import { writeRibbonTrail } from './ribbon-trail-geometry';
+import { createRibbonTrailMaterial, setRibbonTrailMask } from './ribbon-trail-material';
 import { generateSphericalBurst } from './spherical-burst-generator';
 
 type ParticleKind = SimulatedParticleKind;
@@ -24,6 +26,7 @@ interface FireworkParticle extends MovingParticle {
   drag: number;
   targetY: number;
   collisionCooldown: number;
+  impactGlow: number;
   trailCount: number;
   trailLimit: number;
   trailOpacity: number;
@@ -34,7 +37,7 @@ interface FireworkParticle extends MovingParticle {
   historyY: Float32Array;
 }
 
-const MAX_TRAIL_POINTS = 16;
+const MAX_TRAIL_POINTS = 18;
 const ROCKET_WHITE = new THREE.Color('#FFF8ED');
 
 interface SessionPalette { shades: THREE.Color[]; smoke: THREE.Color }
@@ -79,31 +82,6 @@ void main() {
   gl_FragColor = vec4(vColor, alpha);
 }`;
 
-const trailVertexShader = `
-attribute float aAlpha;
-varying vec3 vColor;
-varying float vAlpha;
-varying vec2 vMaskUv;
-void main() {
-  vColor = color;
-  vAlpha = aAlpha;
-  vMaskUv = vec2(1.0 - (position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
-  gl_Position = vec4(position, 1.0);
-}`;
-
-const trailFragmentShader = `
-varying vec3 vColor;
-varying float vAlpha;
-varying vec2 vMaskUv;
-uniform sampler2D uMask;
-uniform float uHasMask;
-uniform float uAlphaScale;
-void main() {
-  float mask = texture2D(uMask, clamp(vMaskUv, 0.001, 0.999)).r;
-  float occlusion = mix(1.0, 1.0 - smoothstep(0.42, 0.62, mask), uHasMask);
-  gl_FragColor = vec4(vColor, vAlpha * uAlphaScale * occlusion);
-}`;
-
 const randomBetween = (min: number, max: number): number => min + Math.random() * (max - min);
 const clipX = (x: number): number => x * 2 - 1;
 const clipY = (y: number): number => 1 - y * 2;
@@ -118,9 +96,9 @@ export class FireworksSystem {
   private readonly glowPointsMaterial: THREE.ShaderMaterial;
   private readonly glowTrailsMaterial: THREE.ShaderMaterial;
   private readonly points: THREE.Points;
-  private readonly trails: THREE.LineSegments;
+  private readonly trails: THREE.Mesh;
   private readonly glowPoints: THREE.Points;
-  private readonly glowTrails: THREE.LineSegments;
+  private readonly glowTrails: THREE.Mesh;
   private maskTexture: THREE.DataTexture;
   private hasMask = 0;
   private particles: FireworkParticle[] = [];
@@ -128,6 +106,8 @@ export class FireworksSystem {
   private readonly director: FireworkDirector;
   private readonly simulator: FireworkSimulator;
   private readonly lottieBursts: LottieBurstSystem;
+  private cssWidth = 1;
+  private cssHeight = 1;
 
   constructor(
     private readonly collisionField: CollisionField,
@@ -148,11 +128,6 @@ export class FireworksSystem {
       uHasMask: { value: this.hasMask },
       uAlphaScale: { value: alphaScale },
     });
-    const trailUniforms = (alphaScale: number) => ({
-      uMask: { value: this.maskTexture },
-      uHasMask: { value: this.hasMask },
-      uAlphaScale: { value: alphaScale },
-    });
     this.pointsMaterial = new THREE.ShaderMaterial({
       vertexShader: pointVertexShader,
       fragmentShader: pointFragmentShader,
@@ -163,16 +138,7 @@ export class FireworksSystem {
       depthTest: false,
       blending: THREE.AdditiveBlending,
     });
-    this.trailsMaterial = new THREE.ShaderMaterial({
-      vertexShader: trailVertexShader,
-      fragmentShader: trailFragmentShader,
-      uniforms: trailUniforms(1),
-      transparent: true,
-      vertexColors: true,
-      depthWrite: false,
-      depthTest: false,
-      blending: THREE.AdditiveBlending,
-    });
+    this.trailsMaterial = createRibbonTrailMaterial(this.maskTexture, 1);
     this.glowPointsMaterial = new THREE.ShaderMaterial({
       vertexShader: pointVertexShader,
       fragmentShader: pointFragmentShader,
@@ -183,19 +149,10 @@ export class FireworksSystem {
       depthTest: false,
       blending: THREE.AdditiveBlending,
     });
-    this.glowTrailsMaterial = new THREE.ShaderMaterial({
-      vertexShader: trailVertexShader,
-      fragmentShader: trailFragmentShader,
-      uniforms: trailUniforms(0.5),
-      transparent: true,
-      vertexColors: true,
-      depthWrite: false,
-      depthTest: false,
-      blending: THREE.AdditiveBlending,
-    });
-    this.trails = new THREE.LineSegments(this.trailsGeometry, this.trailsMaterial);
+    this.glowTrailsMaterial = createRibbonTrailMaterial(this.maskTexture, 0.52);
+    this.trails = new THREE.Mesh(this.trailsGeometry, this.trailsMaterial);
     this.points = new THREE.Points(this.pointsGeometry, this.pointsMaterial);
-    this.glowTrails = new THREE.LineSegments(this.trailsGeometry, this.glowTrailsMaterial);
+    this.glowTrails = new THREE.Mesh(this.trailsGeometry, this.glowTrailsMaterial);
     this.glowPoints = new THREE.Points(this.pointsGeometry, this.glowPointsMaterial);
     this.trails.frustumCulled = false;
     this.points.frustumCulled = false;
@@ -250,8 +207,13 @@ export class FireworksSystem {
     this.lottieBursts.setQuality(id);
   }
 
-  resize(width: number, height: number): void {
-    this.lottieBursts.setViewport(width, height);
+  resize(width: number, height: number, dpr = Math.min(window.devicePixelRatio, 2)): void {
+    this.cssWidth = Math.max(1, Number.isFinite(width) ? width : 1);
+    this.cssHeight = Math.max(1, Number.isFinite(height) ? height : 1);
+    const safeDpr = Math.max(1, Math.min(2, Number.isFinite(dpr) ? dpr : 1));
+    this.lottieBursts.setViewport(this.cssWidth, this.cssHeight, safeDpr);
+    this.pointsMaterial.uniforms.uPixelRatio.value = safeDpr;
+    this.glowPointsMaterial.uniforms.uPixelRatio.value = safeDpr;
   }
 
   update(dt: number, now: number): void {
@@ -424,6 +386,7 @@ export class FireworksSystem {
     particle.drag = values.drag;
     particle.targetY = values.targetY;
     particle.collisionCooldown = 0;
+    particle.impactGlow = 0;
     particle.trailCount = values.trailLimit > 1 ? 1 : 0;
     particle.trailLimit = Math.max(1, Math.min(MAX_TRAIL_POINTS, values.trailLimit));
     particle.trailOpacity = values.trailOpacity;
@@ -472,6 +435,7 @@ export class FireworksSystem {
       drag: 0,
       targetY: 0,
       collisionCooldown: 0,
+      impactGlow: 0,
       trailCount: 0,
       trailLimit: 1,
       trailOpacity: 0,
@@ -493,7 +457,7 @@ export class FireworksSystem {
     this.pointsGeometry.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     this.pointsGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
 
-    const trailVertices = count * (MAX_TRAIL_POINTS - 1) * 2;
+    const trailVertices = count * (MAX_TRAIL_POINTS - 1) * 6;
     this.trailsGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(trailVertices * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.trailsGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(trailVertices * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.trailsGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(trailVertices), 1).setUsage(THREE.DynamicDrawUsage));
@@ -501,10 +465,12 @@ export class FireworksSystem {
   }
 
   private syncMaskUniforms(): void {
-    for (const material of [this.pointsMaterial, this.trailsMaterial, this.glowPointsMaterial, this.glowTrailsMaterial]) {
+    for (const material of [this.pointsMaterial, this.glowPointsMaterial]) {
       material.uniforms.uMask.value = this.maskTexture;
       material.uniforms.uHasMask.value = this.hasMask;
     }
+    setRibbonTrailMask(this.trailsMaterial, this.maskTexture, this.hasMask > 0.5);
+    setRibbonTrailMask(this.glowTrailsMaterial, this.maskTexture, this.hasMask > 0.5);
     this.lottieBursts.setMaskTexture(this.maskTexture, this.hasMask > 0.5);
   }
 
@@ -516,6 +482,11 @@ export class FireworksSystem {
     const trailPositions = this.trailsGeometry.getAttribute('position') as THREE.BufferAttribute;
     const trailColors = this.trailsGeometry.getAttribute('color') as THREE.BufferAttribute;
     const trailAlphas = this.trailsGeometry.getAttribute('aAlpha') as THREE.BufferAttribute;
+    const trailBuffers = {
+      positions: trailPositions.array as Float32Array,
+      colors: trailColors.array as Float32Array,
+      alphas: trailAlphas.array as Float32Array,
+    };
     let trailVertex = 0;
 
     for (let index = 0; index < this.particles.length; index += 1) {
@@ -530,29 +501,38 @@ export class FireworksSystem {
             : particle.kind === 'ember'
               ? 0.46
               : 0.08;
-      const collisionBoost = particle.collisionCooldown > 0 ? 1.42 : 1;
+      const collisionBrightness = 1 + particle.impactGlow * 0.35;
+      const collisionWidth = 1 + particle.impactGlow * 0.2;
       positions.setXYZ(index, clipX(particle.x), clipY(particle.y), 0);
       colors.setXYZ(index, particle.headColor.r, particle.headColor.g, particle.headColor.b);
-      sizes.setX(index, particle.active ? particle.size : 0);
-      alphas.setX(index, Math.min(1, fade * kindAlpha * collisionBoost));
+      sizes.setX(index, particle.active ? particle.size * collisionWidth : 0);
+      alphas.setX(index, Math.min(1, fade * kindAlpha * collisionBrightness));
 
       if (!particle.active || particle.trailCount < 2 || particle.trailOpacity <= 0) continue;
-      for (let segment = 0; segment < particle.trailCount - 1; segment += 1) {
-        const first = trailVertex++;
-        const second = trailVertex++;
-        const startFade = Math.pow(1 - segment / particle.trailCount, 1.25) * fade * particle.trailOpacity;
-        const endFade = Math.pow(1 - (segment + 1) / particle.trailCount, 1.25) * fade * particle.trailOpacity;
-        trailPositions.setXYZ(first, clipX(particle.historyX[segment]), clipY(particle.historyY[segment]), 0);
-        trailPositions.setXYZ(second, clipX(particle.historyX[segment + 1]), clipY(particle.historyY[segment + 1]), 0);
-        trailColors.setXYZ(first, particle.color.r, particle.color.g, particle.color.b);
-        trailColors.setXYZ(second, particle.color.r, particle.color.g, particle.color.b);
-        trailAlphas.setX(first, startFade);
-        trailAlphas.setX(second, endFade);
-      }
+      trailVertex += writeRibbonTrail({
+        historyX: particle.historyX,
+        historyY: particle.historyY,
+        count: particle.trailCount,
+        widthCss: particle.size * collisionWidth,
+        cssWidth: this.cssWidth,
+        cssHeight: this.cssHeight,
+        color: particle.color,
+        alpha: Math.min(1, fade * particle.trailOpacity * collisionBrightness),
+      }, trailBuffers, trailVertex);
     }
 
-    positions.needsUpdate = colors.needsUpdate = sizes.needsUpdate = alphas.needsUpdate = true;
-    trailPositions.needsUpdate = trailColors.needsUpdate = trailAlphas.needsUpdate = true;
+    const markRange = (attribute: THREE.BufferAttribute, componentCount: number): void => {
+      attribute.clearUpdateRanges();
+      if (componentCount > 0) attribute.addUpdateRange(0, componentCount);
+      attribute.needsUpdate = true;
+    };
+    markRange(positions, this.particles.length * 3);
+    markRange(colors, this.particles.length * 3);
+    markRange(sizes, this.particles.length);
+    markRange(alphas, this.particles.length);
+    markRange(trailPositions, trailVertex * 3);
+    markRange(trailColors, trailVertex * 3);
+    markRange(trailAlphas, trailVertex);
     this.trailsGeometry.setDrawRange(0, trailVertex);
   }
 }

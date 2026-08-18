@@ -32,7 +32,9 @@ describe('generateSphericalBurst', () => {
     expect(shell.every((seed) => seed.life >= 3.5 && seed.life <= 4.6)).toBe(true);
     expect(embers.every((seed) => seed.life >= 4.2 && seed.life <= 5)).toBe(true);
     expect(embers.every((seed) => seed.gravity > shell[0].gravity)).toBe(true);
-    expect(shell.every((seed) => seed.trailLimit <= 4)).toBe(true);
-    expect(embers.every((seed) => seed.trailLimit <= 3)).toBe(true);
+    expect(shell.every((seed) => seed.trailLimit === 9)).toBe(true);
+    expect(embers.every((seed) => seed.trailLimit === 9)).toBe(true);
+    expect(shell.every((seed) => seed.size >= 5 && seed.size <= 9)).toBe(true);
+    expect(embers.every((seed) => seed.size >= 2.5 && seed.size <= 6.3)).toBe(true);
   });
 });

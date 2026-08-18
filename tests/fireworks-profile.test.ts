@@ -21,9 +21,10 @@ describe('fireworks profile', () => {
     expect(high.shellParticles).toBeGreaterThan(standard.shellParticles);
     expect(high.emberParticles).toBeGreaterThan(standard.emberParticles);
     expect(high.trailPoints).toBeGreaterThan(standard.trailPoints);
-    expect(high.shellParticles).toBeGreaterThanOrEqual(250);
-    expect(standard.shellParticles).toBeGreaterThanOrEqual(175);
-    expect(standard.shellParticles).toBeLessThan(250);
-    expect(high.maxParticles).toBe(8_000);
+    expect(standard).toMatchObject({ shellParticles: 115, emberParticles: 45, trailPoints: 15 });
+    expect(high).toMatchObject({ shellParticles: 190, emberParticles: 70, trailPoints: 18 });
+    expect(standard.ribbonWidthMin).toBeGreaterThanOrEqual(5);
+    expect(high.ribbonWidthMax).toBeLessThanOrEqual(9);
+    expect(high.maxParticles).toBe(3_200);
   });
 });
