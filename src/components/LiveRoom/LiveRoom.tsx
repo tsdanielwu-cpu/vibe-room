@@ -28,7 +28,7 @@ interface LiveRoomProps {
 const expressionCopy: Record<ExpressionState, { title: string; detail: string; prompt: string }> = {
   neutral: { title: '等待表情', detail: '看向镜头，先试着微笑', prompt: '微笑时，雨幕会从画面上方落下。' },
   smile: { title: '微笑中', detail: '雨幕已激活，继续保持', prompt: '再笑开一点，触发烟花。' },
-  laugh: { title: '大笑中', detail: '烟花正在持续绽放', prompt: '摆动头部推开火花，感受粒子分裂。' },
+  laugh: { title: '大笑中', detail: '同色系球形烟花持续升起', prompt: '摆动头部推开火花，感受粒子弹性反射。' },
 };
 
 export function LiveRoom(props: LiveRoomProps) {
@@ -57,7 +57,7 @@ export function LiveRoom(props: LiveRoomProps) {
     <aside className="play-guide surface-panel">
       <h2>用表情控制天气</h2>
       <div className="guide-row"><span className="face-glyph"><Smiley size={19} /></span><p><strong>保持微笑</strong><small>雨幕持续落下</small></p></div>
-      <div className="guide-row"><span className="face-glyph"><Smiley size={19} weight="fill" /></span><p><strong>放声大笑</strong><small>烟花在身边炸开</small></p></div>
+      <div className="guide-row"><span className="face-glyph"><Smiley size={19} weight="fill" /></span><p><strong>放声大笑</strong><small>球形烟花从下方升起</small></p></div>
     </aside>
 
     <aside className="tracking-rail">

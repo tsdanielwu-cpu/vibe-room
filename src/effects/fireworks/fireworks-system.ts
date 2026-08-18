@@ -1,24 +1,21 @@
 import * as THREE from 'three';
 import type { ExpressionState } from '../../config/experience-config';
 import type { QualityPresetId } from '../../config/quality-presets';
-import type { CollisionHit, MovingParticle } from '../../physics/collision-field';
+import type { MovingParticle } from '../../physics/collision-field';
 import { CollisionField } from '../../physics/collision-field';
 import type { SegmentationMaskData } from '../../vision/vision-types';
-import {
-  getFireworksProfile,
-  getFireworkStyle,
-  sampleRocketTarget,
-  type FireworksProfile,
-  type FireworkStyle,
-  type RocketTarget,
-} from './fireworks-profile';
+import { FireworkDirector, type FireworkPaletteId } from './firework-director';
+import { FireworkSimulator, type SimulatedParticleKind } from './firework-simulator';
+import { getFireworksProfile, type FireworksProfile, type FireworkStyle, type RocketTarget } from './fireworks-profile';
+import { generateSphericalBurst } from './spherical-burst-generator';
 
-type ParticleKind = 'rocket' | 'spark' | 'ember' | 'flash' | 'smoke';
+type ParticleKind = SimulatedParticleKind;
 
 interface FireworkParticle extends MovingParticle {
   active: boolean;
   kind: ParticleKind;
   style: FireworkStyle;
+  paletteId: FireworkPaletteId;
   life: number;
   maxLife: number;
   size: number;
@@ -26,7 +23,6 @@ interface FireworkParticle extends MovingParticle {
   drag: number;
   targetY: number;
   collisionCooldown: number;
-  splitGeneration: number;
   trailCount: number;
   trailLimit: number;
   trailOpacity: number;
@@ -37,16 +33,16 @@ interface FireworkParticle extends MovingParticle {
   historyY: Float32Array;
 }
 
-const MAX_TRAIL_POINTS = 32;
+const MAX_TRAIL_POINTS = 16;
 const ROCKET_WHITE = new THREE.Color('#FFF8ED');
 
-interface SessionPalette { main: THREE.Color; core: THREE.Color; tip: THREE.Color; smoke: THREE.Color }
-const SESSION_PALETTES: SessionPalette[] = [
-  { main: new THREE.Color('#F25396'), core: new THREE.Color('#A99BFF'), tip: new THREE.Color('#8EFFE0'), smoke: new THREE.Color('#756A91') },
-  { main: new THREE.Color('#FFB23F'), core: new THREE.Color('#FFF3C4'), tip: new THREE.Color('#FFF9E8'), smoke: new THREE.Color('#8A715A') },
-  { main: new THREE.Color('#35BFF8'), core: new THREE.Color('#A8B8FF'), tip: new THREE.Color('#C8FFF5'), smoke: new THREE.Color('#5F718B') },
-  { main: new THREE.Color('#FF405F'), core: new THREE.Color('#FFB1C2'), tip: new THREE.Color('#FFD7A8'), smoke: new THREE.Color('#825B68') },
-];
+interface SessionPalette { shades: THREE.Color[]; smoke: THREE.Color }
+const SESSION_PALETTES: Record<FireworkPaletteId, SessionPalette> = {
+  rose: { shades: ['#FF3F86', '#F45F9F', '#D45BDB', '#FFD0E1'].map((value) => new THREE.Color(value)), smoke: new THREE.Color('#75506A') },
+  lake: { shades: ['#2DBCF5', '#5CCBFF', '#63A9FF', '#D3F5FF'].map((value) => new THREE.Color(value)), smoke: new THREE.Color('#4E6980') },
+  gold: { shades: ['#FF9B24', '#FFB83D', '#FFD36A', '#FFF1C2'].map((value) => new THREE.Color(value)), smoke: new THREE.Color('#7A5D3D') },
+  jade: { shades: ['#27D79A', '#45E6B4', '#7CF5CF', '#D1FFF1'].map((value) => new THREE.Color(value)), smoke: new THREE.Color('#456F64') },
+};
 
 const pointVertexShader = `
 attribute float aSize;
@@ -128,19 +124,16 @@ export class FireworksSystem {
   private hasMask = 0;
   private particles: FireworkParticle[] = [];
   private profile: FireworksProfile;
-  private expression: ExpressionState = 'neutral';
-  private laughStartedAt = 0;
-  private nextLaunchAt = Number.POSITIVE_INFINITY;
-  private lastStyle: FireworkStyle = 'peony';
-  private previousTarget?: RocketTarget;
-  private paletteCursor = 0;
-  private sessionPalette = SESSION_PALETTES[0];
+  private readonly director: FireworkDirector;
+  private readonly simulator: FireworkSimulator;
 
   constructor(
     private readonly collisionField: CollisionField,
     quality: QualityPresetId = 'standard',
   ) {
     this.profile = getFireworksProfile(quality);
+    this.director = new FireworkDirector(collisionField);
+    this.simulator = new FireworkSimulator(collisionField);
     this.maskTexture = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
     this.maskTexture.minFilter = THREE.LinearFilter;
     this.maskTexture.magFilter = THREE.LinearFilter;
@@ -239,16 +232,7 @@ export class FireworksSystem {
   }
 
   setExpression(state: ExpressionState, now = performance.now()): void {
-    if (state === 'laugh' && this.expression !== 'laugh') {
-      this.laughStartedAt = now;
-      this.nextLaunchAt = now + randomBetween(80, 160);
-      this.lastStyle = 'peony';
-      this.previousTarget = undefined;
-      this.sessionPalette = SESSION_PALETTES[this.paletteCursor % SESSION_PALETTES.length];
-      this.paletteCursor += 1;
-    }
-    if (state !== 'laugh' && this.expression === 'laugh') this.nextLaunchAt = Number.POSITIVE_INFINITY;
-    this.expression = state;
+    this.director.setExpression(state, now);
   }
 
   setQuality(id: QualityPresetId): void {
@@ -262,39 +246,14 @@ export class FireworksSystem {
     this.updateLaunches(now);
     for (const particle of this.particles) {
       if (!particle.active) continue;
-      particle.life -= dt;
-      particle.collisionCooldown = Math.max(0, particle.collisionCooldown - dt);
-      if (particle.life <= 0 || particle.y > 1.45 || particle.x < -0.24 || particle.x > 1.24) {
-        particle.active = false;
-        continue;
-      }
-
-      particle.previousX = particle.x;
-      particle.previousY = particle.y;
-      if (particle.kind === 'flash') {
-        continue;
-      }
-
-      const damping = Math.exp(-particle.drag * dt);
-      particle.vx *= damping;
-      particle.vy = particle.vy * damping + particle.gravity * dt;
-      particle.x += particle.vx * dt;
-      particle.y += particle.vy * dt;
-
-      if (particle.kind === 'rocket' && (particle.y <= particle.targetY || particle.vy >= 0)) {
-        const { x, y, style } = particle;
+      const result = this.simulator.step(particle, dt, now);
+      if (result === 'expired') continue;
+      if (result === 'burst') {
+        const { x, y, style, paletteId } = particle;
         particle.active = false;
         const safePoint = this.collisionField.findSafeBurstPoint({ x, y });
-        if (safePoint) this.spawnBurst(safePoint.x, safePoint.y, style);
+        if (safePoint) this.spawnBurst(safePoint.x, safePoint.y, style, paletteId);
         continue;
-      }
-
-      if ((particle.kind === 'spark' || particle.kind === 'ember') && particle.collisionCooldown <= 0) {
-        const hit = this.collisionField.resolveSilhouette(particle, 0.5, 0.78, 0.32);
-        if (hit) {
-          particle.collisionCooldown = 0.1;
-          if (particle.splitGeneration === 0) this.spawnCollisionSparks(particle, hit);
-        }
       }
       this.recordHistory(particle, dt);
     }
@@ -314,44 +273,10 @@ export class FireworksSystem {
   }
 
   private updateLaunches(now: number): void {
-    if (this.expression !== 'laugh') return;
-    const style = getFireworkStyle(now - this.laughStartedAt);
-    if (style !== this.lastStyle) {
-      this.lastStyle = style;
-      this.launchGroup(style);
-      this.nextLaunchAt = now + randomBetween(720, 900);
-      return;
-    }
-    if (now < this.nextLaunchAt) return;
-    this.launchGroup(style);
-    this.nextLaunchAt = now + (style === 'peony' ? randomBetween(450, 650) : randomBetween(720, 900));
+    for (const command of this.director.update(now)) this.spawnRocket(command.style, command.target, command.paletteId);
   }
 
-  private launchGroup(style: FireworkStyle): void {
-    const count = style === 'willow' ? this.profile.willowLaunches : 1;
-    for (let index = 0; index < count; index += 1) {
-      const target = this.sampleSafeRocketTarget();
-      if (!target) continue;
-      this.previousTarget = target;
-      this.spawnRocket(style, target);
-    }
-  }
-
-  private sampleSafeRocketTarget(): RocketTarget | null {
-    for (let attempt = 0; attempt < 16; attempt += 1) {
-      const target = sampleRocketTarget(Math.random, this.previousTarget);
-      const start = { x: target.x, y: 1.06 };
-      if (this.collisionField.isBurstPointSafe({ x: target.x, y: target.apexY }) && this.collisionField.isCorridorSafe(start, { x: target.x, y: target.apexY })) return target;
-    }
-    const preferred = this.previousTarget
-      ? { x: this.previousTarget.x, y: this.previousTarget.apexY }
-      : { x: Math.random() < 0.5 ? 0.12 : 0.88, y: 0.22 };
-    const fallback = this.collisionField.findSafeBurstPoint(preferred);
-    if (!fallback || !this.collisionField.isCorridorSafe({ x: fallback.x, y: 1.06 }, fallback, 0.018)) return null;
-    return { x: fallback.x, apexY: fallback.y };
-  }
-
-  private spawnRocket(style: FireworkStyle, target: RocketTarget): void {
+  private spawnRocket(style: FireworkStyle, target: RocketTarget, paletteId: FireworkPaletteId): void {
     const particle = this.acquire();
     if (!particle) return;
     const startX = target.x;
@@ -362,6 +287,7 @@ export class FireworksSystem {
     this.activate(particle, {
       kind: 'rocket',
       style,
+      paletteId,
       x: startX,
       y: startY,
       vx: randomBetween(-0.025, 0.025),
@@ -373,84 +299,51 @@ export class FireworksSystem {
       targetY: target.apexY,
       trailLimit: this.profile.trailPoints,
       trailOpacity: 1,
-      splitGeneration: 1,
       color: ROCKET_WHITE,
       headColor: ROCKET_WHITE,
     });
   }
 
-  private spawnBurst(x: number, y: number, style: FireworkStyle): void {
-    this.spawnFlash(x, y, style);
-    this.spawnSmoke(x, y, style);
-    const sparkCount = style === 'peony' ? this.profile.peonySparks : this.profile.willowSparks;
-    const palette = this.sessionPalette;
-    const petals = style === 'peony' ? 42 : 54;
-    for (let index = 0; index < sparkCount; index += 1) {
+  private spawnBurst(x: number, y: number, style: FireworkStyle, paletteId: FireworkPaletteId): void {
+    const palette = SESSION_PALETTES[paletteId];
+    this.spawnSmoke(x, y, style, paletteId);
+    const seeds = generateSphericalBurst(this.profile);
+    for (const seed of seeds) {
       const particle = this.acquire();
       if (!particle) break;
-      const angle = style === 'peony'
-        ? ((index % petals) / petals) * Math.PI * 2 + randomBetween(-0.085, 0.085)
-        : Math.random() * Math.PI * 2;
-      const speed = style === 'peony'
-        ? randomBetween(0.18, 0.5) * randomBetween(0.86, 1.12)
-        : randomBetween(0.13, 0.34);
-      const trailColor = palette.main.clone().offsetHSL(
-        randomBetween(-0.018, 0.018),
-        randomBetween(-0.04, 0.04),
-        randomBetween(-0.07, 0.1),
-      );
+      const headColor = palette.shades[seed.shadeIndex] ?? palette.shades[0];
+      const trailColor = headColor.clone().offsetHSL(0, -0.03, seed.layer === 'ember' ? -0.1 : -0.04);
       this.activate(particle, {
-        kind: 'spark',
+        kind: seed.layer,
         style,
+        paletteId,
         x,
         y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life: style === 'peony' ? randomBetween(3.5, 4.8) : randomBetween(5, 7),
-        size: style === 'peony' ? randomBetween(2, 3.8) : randomBetween(1.8, 3.4),
-        gravity: style === 'peony' ? randomBetween(0.09, 0.16) : randomBetween(0.12, 0.2),
-        drag: style === 'peony' ? 0.32 : 0.28,
+        vx: seed.vx,
+        vy: seed.vy,
+        life: seed.life,
+        size: seed.size,
+        gravity: seed.gravity,
+        drag: seed.drag,
         targetY: 0,
-        trailLimit: style === 'peony' ? Math.min(28, this.profile.trailPoints) : this.profile.trailPoints,
-        trailOpacity: style === 'peony' ? 0.9 : 0.82,
-        splitGeneration: 0,
+        trailLimit: seed.trailLimit,
+        trailOpacity: seed.trailOpacity,
         color: trailColor,
-        headColor: palette.tip,
+        headColor,
       });
     }
   }
 
-  private spawnFlash(x: number, y: number, style: FireworkStyle): void {
-    const particle = this.acquire();
-    if (!particle) return;
-    this.activate(particle, {
-      kind: 'flash',
-      style,
-      x,
-      y,
-      vx: 0,
-      vy: 0,
-      life: 0.16,
-      size: style === 'peony' ? 38 : 32,
-      gravity: 0,
-      drag: 0,
-      targetY: 0,
-      trailLimit: 1,
-      trailOpacity: 0,
-      splitGeneration: 1,
-      color: this.sessionPalette.core,
-      headColor: ROCKET_WHITE,
-    });
-  }
-
-  private spawnSmoke(x: number, y: number, style: FireworkStyle): void {
+  private spawnSmoke(x: number, y: number, style: FireworkStyle, paletteId: FireworkPaletteId): void {
+    const palette = SESSION_PALETTES[paletteId];
     for (let index = 0; index < this.profile.smokePuffs; index += 1) {
       const particle = this.acquire();
       if (!particle) return;
-      const smokeColor = this.sessionPalette.smoke;
+      const smokeColor = palette.smoke;
       this.activate(particle, {
         kind: 'smoke',
         style,
+        paletteId,
         x: x + randomBetween(-0.018, 0.018),
         y: y + randomBetween(-0.014, 0.014),
         vx: randomBetween(-0.018, 0.018),
@@ -462,40 +355,9 @@ export class FireworksSystem {
         targetY: 0,
         trailLimit: 1,
         trailOpacity: 0,
-        splitGeneration: 1,
         color: smokeColor,
         headColor: smokeColor,
       });
-    }
-  }
-
-  private spawnCollisionSparks(source: FireworkParticle, hit: CollisionHit): void {
-    const count = Math.floor(randomBetween(this.profile.collisionSplitMin, this.profile.collisionSplitMax + 1));
-    const baseAngle = Math.atan2(source.vy, source.vx);
-    for (let index = 0; index < count; index += 1) {
-      const particle = this.acquire();
-      if (!particle) return;
-      const angle = baseAngle + randomBetween(-0.6, 0.6);
-      const speed = randomBetween(0.12, 0.3);
-      this.activate(particle, {
-        kind: 'ember',
-        style: source.style,
-        x: hit.point.x + hit.normal.x * 0.003,
-        y: hit.point.y + hit.normal.y * 0.003,
-        vx: Math.cos(angle) * speed + hit.bodyVelocity.x * 0.18,
-        vy: Math.sin(angle) * speed + hit.bodyVelocity.y * 0.18,
-        life: randomBetween(0.38, 0.78),
-        size: randomBetween(1.8, 3.4),
-        gravity: 0.48,
-        drag: 0.24,
-        targetY: 0,
-        trailLimit: Math.min(4, this.profile.trailPoints),
-        trailOpacity: 0.74,
-        splitGeneration: 1,
-        color: source.color,
-        headColor: source.headColor,
-      });
-      particle.collisionCooldown = 0.1;
     }
   }
 
@@ -504,6 +366,7 @@ export class FireworksSystem {
     values: Omit<Partial<FireworkParticle>, 'active' | 'previousX' | 'previousY' | 'maxLife' | 'trailCount' | 'collisionCooldown'> & {
       kind: ParticleKind;
       style: FireworkStyle;
+      paletteId: FireworkPaletteId;
       x: number;
       y: number;
       vx: number;
@@ -515,7 +378,6 @@ export class FireworksSystem {
       targetY: number;
       trailLimit: number;
       trailOpacity: number;
-      splitGeneration: number;
       color: THREE.Color;
       headColor: THREE.Color;
     },
@@ -523,6 +385,7 @@ export class FireworksSystem {
     particle.active = true;
     particle.kind = values.kind;
     particle.style = values.style;
+    particle.paletteId = values.paletteId;
     particle.x = particle.previousX = values.x;
     particle.y = particle.previousY = values.y;
     particle.vx = values.vx;
@@ -533,7 +396,6 @@ export class FireworksSystem {
     particle.drag = values.drag;
     particle.targetY = values.targetY;
     particle.collisionCooldown = 0;
-    particle.splitGeneration = values.splitGeneration;
     particle.trailCount = values.trailLimit > 1 ? 1 : 0;
     particle.trailLimit = Math.max(1, Math.min(MAX_TRAIL_POINTS, values.trailLimit));
     particle.trailOpacity = values.trailOpacity;
@@ -566,8 +428,9 @@ export class FireworksSystem {
   private emptyParticle(): FireworkParticle {
     return {
       active: false,
-      kind: 'spark',
-      style: 'peony',
+      kind: 'shell',
+      style: 'spherical',
+      paletteId: 'rose',
       x: 0,
       y: 0,
       previousX: 0,
@@ -581,7 +444,6 @@ export class FireworksSystem {
       drag: 0,
       targetY: 0,
       collisionCooldown: 0,
-      splitGeneration: 0,
       trailCount: 0,
       trailLimit: 1,
       trailOpacity: 0,

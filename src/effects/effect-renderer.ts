@@ -89,7 +89,12 @@ export class EffectRenderer {
         if (head || shoulders || torso) values[py * width + px] = 1;
       }
     }
-    this.setTracking([], { width, height, values }, performance.now());
+    const faceLandmarks = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.32, z: 0, visibility: 0 })) as NormalizedLandmark[];
+    faceLandmarks[10] = { x: 0.5, y: 0.18, z: 0, visibility: 1 };
+    faceLandmarks[152] = { x: 0.5, y: 0.46, z: 0, visibility: 1 };
+    faceLandmarks[234] = { x: 0.61, y: 0.32, z: 0, visibility: 1 };
+    faceLandmarks[454] = { x: 0.39, y: 0.32, z: 0, visibility: 1 };
+    this.setTracking([], { width, height, values }, performance.now(), faceLandmarks);
   }
 
   setQuality(id: QualityPresetId): void {

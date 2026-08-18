@@ -54,11 +54,29 @@ describe('CollisionField', () => {
     field.update(second, undefined, 200);
     const particle = { x: 0.5, y: 0.3, previousX: 0.7, previousY: 0.3, vx: -0.3, vy: 0 };
 
-    const hit = field.resolveHead(particle, 0.5, 0.78, 0.4);
+    const hit = field.resolveHead(particle, 0.5, 0.78, 0.4, 200);
 
     expect(hit).not.toBeNull();
     expect(hit!.bodyVelocity.x).toBeGreaterThan(0);
     expect(particle.vx).toBeGreaterThan(0);
+  });
+
+  it('ignores stale tracked head velocity after 250ms', () => {
+    const first = blankLandmarks();
+    first[7] = { x: 0.56, y: 0.3, z: 0, visibility: 1 };
+    first[8] = { x: 0.44, y: 0.3, z: 0, visibility: 1 };
+    const second = blankLandmarks();
+    second[7] = { x: 0.5, y: 0.3, z: 0, visibility: 1 };
+    second[8] = { x: 0.38, y: 0.3, z: 0, visibility: 1 };
+    const field = new CollisionField();
+    field.update(first, undefined, 100);
+    field.update(second, undefined, 200);
+    const particle = { x: 0.5, y: 0.3, previousX: 0.7, previousY: 0.3, vx: -0.3, vy: 0 };
+
+    const hit = field.resolveHead(particle, 0.78, 0.9, 0.55, 451);
+
+    expect(hit).not.toBeNull();
+    expect(hit?.bodyVelocity).toEqual({ x: 0, y: 0 });
   });
 
   it('rejects burst points and launch corridors near the segmented person', () => {

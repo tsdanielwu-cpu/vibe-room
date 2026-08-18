@@ -193,13 +193,15 @@ export class CollisionField {
     restitution = 0.5,
     tangentRetention = 0.78,
     bodyMomentum = 0.32,
+    now = performance.now(),
   ): CollisionHit | null {
     const head = this.colliders.find((collider) => collider.role === 'head');
     if (!head || head.kind === 'capsule') return null;
     const ellipse: EllipseCollider = head.kind === 'ellipse'
       ? head
       : { kind: 'ellipse', center: head.center, radiusX: head.radius, radiusY: head.radius, velocity: head.velocity, role: 'head' };
-    const hit = this.sweptEllipseHit(particle, ellipse);
+    const rawHit = this.sweptEllipseHit(particle, ellipse);
+    const hit = rawHit ? this.withFreshVelocity(rawHit, now) : null;
     if (!hit) return null;
 
     this.applyDetailedReflection(particle, hit, restitution, tangentRetention, bodyMomentum);
@@ -211,15 +213,18 @@ export class CollisionField {
     restitution = 0.5,
     tangentRetention = 0.78,
     bodyMomentum = 0.32,
+    now = performance.now(),
   ): CollisionHit | null {
-    const maskHit = this.sweptMaskHit(particle);
+    const maskHitRaw = this.sweptMaskHit(particle);
+    const maskHit = maskHitRaw ? this.withFreshVelocity(maskHitRaw, now) : null;
     if (maskHit) {
       this.applyDetailedReflection(particle, maskHit, restitution, tangentRetention, bodyMomentum);
       return maskHit;
     }
 
     for (const collider of this.colliders) {
-      const hit = this.sweptColliderHit(particle, collider);
+      const rawHit = this.sweptColliderHit(particle, collider);
+      const hit = rawHit ? this.withFreshVelocity(rawHit, now) : null;
       if (!hit) continue;
       this.applyDetailedReflection(particle, hit, restitution, tangentRetention, bodyMomentum);
       return hit;
@@ -384,6 +389,11 @@ export class CollisionField {
       if (!best || candidate < best.distance) best = { distance: candidate, velocity: collider.velocity };
     }
     return best?.velocity ?? { x: 0, y: 0 };
+  }
+
+  private withFreshVelocity(hit: CollisionHit, now: number): CollisionHit {
+    if (now - this.updatedAt <= 250) return hit;
+    return { ...hit, bodyVelocity: { x: 0, y: 0 } };
   }
 
   private maskValue(x: number, y: number): number {
