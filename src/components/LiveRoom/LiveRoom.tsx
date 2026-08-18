@@ -1,10 +1,7 @@
-import { CameraRotate, GearSix, LockKey, Pause, Play, Smiley, Stop, X } from '@phosphor-icons/react';
+import { CameraRotate, LockKey, Pause, Play, Smiley, Stop } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ExpressionState } from '../../config/experience-config';
-import type { QualityPresetId } from '../../config/quality-presets';
-import { qualityPresetOrder, qualityPresets } from '../../config/quality-presets';
 import type { RenderStats } from '../../effects/effect-renderer';
-import { OptionWheel } from '../OptionWheel/OptionWheel';
 
 interface LiveRoomProps {
   expression: ExpressionState;
@@ -14,11 +11,9 @@ interface LiveRoomProps {
   bodyTracked: boolean;
   visionFps: number;
   renderStats: RenderStats;
-  quality: QualityPresetId;
   paused: boolean;
   debug: boolean;
   visionWarning?: string;
-  onApplyQuality: (quality: QualityPresetId) => void;
   onPauseToggle: () => void;
   onRecalibrate: () => void;
   onStop: () => void;
@@ -32,8 +27,6 @@ const expressionCopy: Record<ExpressionState, { title: string; detail: string; p
 };
 
 export function LiveRoom(props: LiveRoomProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [stagedQuality, setStagedQuality] = useState<QualityPresetId>(props.quality);
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const start = Date.now();
@@ -50,7 +43,6 @@ export function LiveRoom(props: LiveRoomProps) {
       <div className="live-status"><i /> LOCAL LIVE <span>{time}</span></div>
       <div className="top-actions">
         <button className="icon-button" type="button" aria-label="切换摄像头"><CameraRotate size={19} /></button>
-        <button className="icon-button" type="button" aria-label="打开特效设置" onClick={() => setSettingsOpen(true)}><GearSix size={19} /></button>
       </div>
     </header>
 
@@ -89,13 +81,5 @@ export function LiveRoom(props: LiveRoomProps) {
       {(['neutral', 'smile', 'laugh'] as ExpressionState[]).map((state) => <button key={state} onClick={() => props.onDebugExpression(state)}>{state}</button>)}
     </div>}
 
-    {settingsOpen && <div className="settings-backdrop" role="presentation" onMouseDown={() => setSettingsOpen(false)}>
-      <aside className="settings-panel" role="dialog" aria-modal="true" aria-labelledby="quality-title" onMouseDown={(event) => event.stopPropagation()}>
-        <header><h2 id="quality-title">特效强度</h2><button className="icon-button" aria-label="关闭设置" onClick={() => setSettingsOpen(false)}><X size={19} /></button></header>
-        <div className="wheel-shell"><div className="wheel-axis" /><div className="wheel-focus" /><OptionWheel items={qualityPresetOrder.map((id) => qualityPresets[id].label)} defaultSelected={qualityPresetOrder.indexOf(props.quality)} onChange={(index) => setStagedQuality(qualityPresetOrder[index])} /></div>
-        <div className="quality-description"><strong>{qualityPresets[stagedQuality].label}</strong><span>{stagedQuality === 'standard' ? '平衡粒子密度、发光尾迹和身体碰撞精度。' : stagedQuality === 'high' ? '更多烟花和尾迹，适合性能充足的设备。' : stagedQuality === 'reduced' ? '降低闪烁、尾迹与粒子数量。' : '减少 GPU 压力并保持表情识别稳定。'}</span></div>
-        <button className="settings-apply" type="button" onClick={() => { props.onApplyQuality(stagedQuality); setSettingsOpen(false); }}>应用强度</button>
-      </aside>
-    </div>}
   </section>;
 }

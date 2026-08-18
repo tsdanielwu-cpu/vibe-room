@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExpressionSnapshot } from './experience-state';
 import { CameraController, CameraError } from '../camera/camera-controller';
 import type { ExpressionState } from '../config/experience-config';
-import type { QualityPresetId } from '../config/quality-presets';
+import { getInitialWelcomeQuality, type WelcomeQualityPresetId } from '../config/quality-presets';
 import { EffectRenderer, type RenderStats } from '../effects/effect-renderer';
 import { LiveRoom } from '../components/LiveRoom/LiveRoom';
 import { WelcomeScreen } from '../components/WelcomeScreen/WelcomeScreen';
@@ -29,10 +29,12 @@ export function App() {
   const [bodyTracked, setBodyTracked] = useState(false);
   const [visionFps, setVisionFps] = useState(0);
   const [renderStats, setRenderStats] = useState<RenderStats>({ fps: 0, particles: 0 });
-  const [quality, setQuality] = useState<QualityPresetId>(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'reduced';
+  const [quality, setQuality] = useState<WelcomeQualityPresetId>(() => {
     const mobileLike = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
-    return mobileLike ? 'standard' : 'high';
+    return getInitialWelcomeQuality({
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      mobileLike,
+    });
   });
   const [paused, setPaused] = useState(false);
   const [visionWarning, setVisionWarning] = useState<string>();
@@ -139,9 +141,8 @@ export function App() {
   return <main className={`app-shell phase-${phase}`}>
     <video ref={videoRef} className="camera-feed" autoPlay muted playsInline aria-label="摄像头预览" />
     <canvas ref={canvasRef} className="effect-canvas" aria-hidden="true" />
-    {(phase === 'welcome' || phase === 'starting' || phase === 'error') && <WelcomeScreen loading={phase === 'starting'} error={phase === 'error' ? error : undefined} onStart={startExperience} onDebugStart={debug && phase !== 'starting' ? startDebugExperience : undefined} />}
-    {phase === 'live' && <LiveRoom expression={snapshot.state} calibrated={snapshot.calibrated} calibrationProgress={snapshot.calibrationProgress} faceTracked={faceTracked} bodyTracked={bodyTracked} visionFps={visionFps} renderStats={renderStats} quality={quality} paused={paused} debug={debug} visionWarning={visionWarning}
-      onApplyQuality={(next) => { setQuality(next); rendererRef.current?.setQuality(next); }}
+    {(phase === 'welcome' || phase === 'starting' || phase === 'error') && <WelcomeScreen loading={phase === 'starting'} error={phase === 'error' ? error : undefined} quality={quality} onQualityChange={setQuality} onStart={startExperience} onDebugStart={debug && phase !== 'starting' ? startDebugExperience : undefined} />}
+    {phase === 'live' && <LiveRoom expression={snapshot.state} calibrated={snapshot.calibrated} calibrationProgress={snapshot.calibrationProgress} faceTracked={faceTracked} bodyTracked={bodyTracked} visionFps={visionFps} renderStats={renderStats} paused={paused} debug={debug} visionWarning={visionWarning}
       onPauseToggle={() => { const next = !pausedRef.current; pausedRef.current = next; setPaused(next); rendererRef.current?.setExpression(next ? 'neutral' : snapshot.state); if (next) visionRef.current?.stopLoop(); else startVisionLoop(); }}
       onRecalibrate={() => { signalRef.current.reset(); setSnapshot(initialSnapshot); }} onStop={stopExperience}
       onDebugExpression={(state: ExpressionState) => { const next = { ...snapshot, state, calibrated: true, calibrationProgress: 1 }; setSnapshot(next); rendererRef.current?.setExpression(state); }} />}

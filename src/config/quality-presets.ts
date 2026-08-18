@@ -1,4 +1,5 @@
 export type QualityPresetId = 'low' | 'soft' | 'standard' | 'high' | 'reduced';
+export type WelcomeQualityPresetId = 'soft' | 'standard' | 'high';
 
 export interface QualityPreset {
   id: QualityPresetId;
@@ -19,3 +20,15 @@ export const qualityPresets: Record<QualityPresetId, QualityPreset> = {
 };
 
 export const qualityPresetOrder: QualityPresetId[] = ['low', 'soft', 'standard', 'high', 'reduced'];
+export const welcomeQualityPresetOrder: WelcomeQualityPresetId[] = ['soft', 'standard', 'high'];
+
+export const getInitialWelcomeQuality = ({
+  reducedMotion,
+  mobileLike,
+}: {
+  reducedMotion: boolean;
+  mobileLike: boolean;
+}): WelcomeQualityPresetId => {
+  if (reducedMotion) return 'soft';
+  return mobileLike ? 'standard' : 'high';
+};
