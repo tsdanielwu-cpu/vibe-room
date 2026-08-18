@@ -40,6 +40,7 @@ export function WelcomeScreen({ loading, error, quality, onQualityChange, onStar
           <OptionWheel
             items={welcomeQualityPresetOrder.map((id) => qualityPresets[id].label)}
             defaultSelected={welcomeQualityPresetOrder.indexOf(quality)}
+            loop
             onChange={(index) => onQualityChange(welcomeQualityPresetOrder[index])}
           />
         </div>
