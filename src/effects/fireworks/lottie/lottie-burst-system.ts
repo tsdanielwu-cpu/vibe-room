@@ -40,6 +40,7 @@ export class LottieBurstSystem {
   private cssWidth = 1;
   private dpr = 1;
   private hasMask = false;
+  private mirrored = true;
 
   constructor(
     private maskTexture: THREE.Texture,
@@ -83,7 +84,12 @@ export class LottieBurstSystem {
   setMaskTexture(texture: THREE.Texture, hasMask: boolean): void {
     this.maskTexture = texture;
     this.hasMask = hasMask;
-    this.instances.forEach((instance) => instance.setMask(texture, hasMask));
+    this.instances.forEach((instance) => instance.setMask(texture, hasMask, this.mirrored));
+  }
+
+  setMirrored(mirrored: boolean): void {
+    this.mirrored = mirrored;
+    this.instances.forEach((instance) => instance.setMask(this.maskTexture, this.hasMask, mirrored));
   }
 
   setViewport(width: number, height: number, dpr = 1): void {
@@ -112,7 +118,7 @@ export class LottieBurstSystem {
     this.object.clear();
     for (let index = 0; index < this.profile.maxInstances; index += 1) {
       const instance = this.instanceFactory(this.profile, this.maskTexture);
-      instance.setMask(this.maskTexture, this.hasMask);
+      instance.setMask(this.maskTexture, this.hasMask, this.mirrored);
       instance.setViewportAspect(this.viewportAspect);
       this.instances.push(instance);
       this.object.add(instance.object);

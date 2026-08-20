@@ -66,6 +66,13 @@ export class EffectRenderer {
     this.rainIntensity.setActive(state === 'smile');
   }
 
+  setMirrored(mirrored: boolean): void {
+    this.cameraPass.setMirrored(mirrored);
+    this.collisionField.setMirrored(mirrored);
+    this.fireworksSystem.setMirrored(mirrored);
+    this.fireworkGlowPass.setMirrored(mirrored);
+  }
+
   setTracking(
     landmarks: NormalizedLandmark[],
     mask: SegmentationMaskData | undefined,

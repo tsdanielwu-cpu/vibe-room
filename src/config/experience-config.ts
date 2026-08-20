@@ -6,6 +6,11 @@ export interface ExpressionThresholds {
   smileExitDelta: number;
   laughSmileDelta: number;
   laughJawDelta: number;
+  smileAbsoluteEnter: number;
+  laughSmileAbsolute: number;
+  laughJawAbsolute: number;
+  laughStrongSmileAbsolute: number;
+  laughStrongJawAbsolute: number;
   smileEnterMs: number;
   smileExitMs: number;
   laughEnterMs: number;
@@ -13,14 +18,19 @@ export interface ExpressionThresholds {
 }
 
 export const expressionThresholds: ExpressionThresholds = {
-  calibrationMs: 2_000,
-  smileEnterDelta: 0.085,
-  smileExitDelta: 0.04,
-  laughSmileDelta: 0.145,
-  laughJawDelta: 0.085,
-  smileEnterMs: 160,
+  calibrationMs: 1_200,
+  smileEnterDelta: 0.05,
+  smileExitDelta: 0.025,
+  laughSmileDelta: 0.08,
+  laughJawDelta: 0.035,
+  smileAbsoluteEnter: 0.38,
+  laughSmileAbsolute: 0.3,
+  laughJawAbsolute: 0.24,
+  laughStrongSmileAbsolute: 0.18,
+  laughStrongJawAbsolute: 0.42,
+  smileEnterMs: 90,
   smileExitMs: 380,
-  laughEnterMs: 120,
+  laughEnterMs: 70,
   trackingGraceMs: 300,
 };
 

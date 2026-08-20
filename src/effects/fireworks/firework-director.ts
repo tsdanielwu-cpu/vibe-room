@@ -37,7 +37,7 @@ export class FireworkDirector {
   setExpression(state: ExpressionState, now: number): void {
     if (state === 'laugh' && this.expression !== 'laugh') {
       this.laughStartedAt = now;
-      this.nextLaunchAt = now + range(this.random, 80, 150);
+      this.nextLaunchAt = now + range(this.random, 60, 100);
       this.previousTarget = undefined;
       this.currentPalette = PALETTES[this.paletteCursor % PALETTES.length];
       this.paletteCursor += 1;
@@ -73,7 +73,7 @@ export class FireworkDirector {
       ? { x: this.previousTarget.x, y: this.previousTarget.apexY }
       : { x: this.random() < 0.5 ? 0.12 : 0.88, y: 0.22 };
     const fallback = this.safetyField.findSafeBurstPoint(preferred);
-    if (!fallback || !this.safetyField.isCorridorSafe({ x: fallback.x, y: 1.06 }, fallback, 0.018)) return null;
+    if (!fallback || !this.safetyField.isBurstPointSafe(fallback, 0.045)) return null;
     return { x: fallback.x, apexY: fallback.y };
   }
 }

@@ -3,11 +3,12 @@ import * as THREE from 'three';
 const vertexShader = `
 varying vec2 vUv;
 varying vec2 vMaskUv;
+uniform float uMirrorMask;
 void main() {
   vUv = uv;
   vec4 clipPosition = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   vec2 screenUv = clipPosition.xy / clipPosition.w * 0.5 + 0.5;
-  vMaskUv = vec2(1.0 - screenUv.x, 1.0 - screenUv.y);
+  vMaskUv = vec2(mix(screenUv.x, 1.0 - screenUv.x, uMirrorMask), 1.0 - screenUv.y);
   gl_Position = clipPosition;
 }`;
 
@@ -36,6 +37,7 @@ export const createLottieBurstMaterial = (
     uLottie: { value: lottieTexture },
     uMask: { value: maskTexture },
     uHasMask: { value: hasMask ? 1 : 0 },
+    uMirrorMask: { value: 1 },
   },
   transparent: true,
   depthTest: false,
@@ -49,7 +51,9 @@ export const setLottieBurstMask = (
   material: THREE.ShaderMaterial,
   texture: THREE.Texture,
   hasMask: boolean,
+  mirrored = true,
 ): void => {
   material.uniforms.uMask.value = texture;
   material.uniforms.uHasMask.value = hasMask ? 1 : 0;
+  material.uniforms.uMirrorMask.value = mirrored ? 1 : 0;
 };

@@ -36,7 +36,7 @@ export class ExperienceStateMachine {
 
     if (tracked) {
       this.lastTrackedAt = timestamp;
-      const alpha = this.samples === 0 ? 1 : 0.24;
+      const alpha = this.samples === 0 ? 1 : 0.42;
       this.smoothSmile += (observation.smile - this.smoothSmile) * alpha;
       this.smoothJaw += (observation.jawOpen - this.smoothJaw) * alpha;
     }
@@ -54,7 +54,7 @@ export class ExperienceStateMachine {
     const trackingFresh = tracked || timestamp - this.lastTrackedAt <= this.thresholds.trackingGraceMs;
 
     if (calibrated && trackingFresh) {
-      const desired = this.desiredState(smileDelta, jawDelta);
+      const desired = this.desiredState(smileDelta, jawDelta, this.smoothSmile, this.smoothJaw);
       this.advanceCandidate(desired, timestamp);
     } else if (!trackingFresh) {
       this.advanceCandidate('neutral', timestamp);
@@ -82,12 +82,18 @@ export class ExperienceStateMachine {
     this.lastTrackedAt = 0;
   }
 
-  private desiredState(smileDelta: number, jawDelta: number): ExpressionState {
-    if (smileDelta >= this.thresholds.laughSmileDelta && jawDelta >= this.thresholds.laughJawDelta) return 'laugh';
+  private desiredState(smileDelta: number, jawDelta: number, smile: number, jawOpen: number): ExpressionState {
+    const relativeLaugh = smileDelta >= this.thresholds.laughSmileDelta && jawDelta >= this.thresholds.laughJawDelta;
+    const absoluteLaugh = smile >= this.thresholds.laughSmileAbsolute && jawOpen >= this.thresholds.laughJawAbsolute;
+    const strongJawLaugh = smile >= this.thresholds.laughStrongSmileAbsolute && jawOpen >= this.thresholds.laughStrongJawAbsolute;
+    if (relativeLaugh || absoluteLaugh || strongJawLaugh) return 'laugh';
     const smileThreshold = this.state === 'smile' || this.state === 'laugh'
       ? this.thresholds.smileExitDelta
       : this.thresholds.smileEnterDelta;
-    return smileDelta >= smileThreshold ? 'smile' : 'neutral';
+    const absoluteSmile = this.state === 'smile' || this.state === 'laugh'
+      ? smile >= this.thresholds.smileAbsoluteEnter * 0.72
+      : smile >= this.thresholds.smileAbsoluteEnter;
+    return smileDelta >= smileThreshold || absoluteSmile ? 'smile' : 'neutral';
   }
 
   private advanceCandidate(desired: ExpressionState, timestamp: number): void {

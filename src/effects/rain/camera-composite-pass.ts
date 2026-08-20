@@ -13,6 +13,7 @@ uniform sampler2D uVideo;
 uniform vec2 uVideoSize;
 uniform vec2 uResolution;
 uniform float uHasVideo;
+uniform float uMirror;
 uniform float uTime;
 varying vec2 vUv;
 
@@ -40,7 +41,7 @@ void main() {
   } else {
     uv.x = (uv.x - 0.5) * (viewportAspect / videoAspect) + 0.5;
   }
-  uv.x = 1.0 - uv.x;
+  uv.x = mix(uv.x, 1.0 - uv.x, uMirror);
   vec3 videoColor = texture2D(uVideo, clamp(uv, 0.001, 0.999)).rgb;
   vec3 color = mix(debugBackdrop(vUv), videoColor, uHasVideo);
   gl_FragColor = vec4(color, 1.0);
@@ -67,6 +68,7 @@ export class CameraCompositePass {
         uVideoSize: { value: new THREE.Vector2(16, 9) },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uHasVideo: { value: 0 },
+        uMirror: { value: 1 },
         uTime: { value: 0 },
       },
       depthTest: false,
@@ -75,6 +77,10 @@ export class CameraCompositePass {
     const quad = new THREE.Mesh(this.geometry, this.material);
     quad.frustumCulled = false;
     this.scene.add(quad);
+  }
+
+  setMirrored(mirrored: boolean): void {
+    this.material.uniforms.uMirror.value = mirrored ? 1 : 0;
   }
 
   resize(width: number, height: number): void {

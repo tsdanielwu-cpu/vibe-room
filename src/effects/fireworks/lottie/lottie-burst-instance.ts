@@ -40,7 +40,7 @@ export interface LottieBurstInstanceLike {
   readonly active: boolean;
   play(options: LottieBurstPlayOptions, animationData: LottieAnimationData): boolean;
   update(now: number): void;
-  setMask(texture: THREE.Texture, hasMask: boolean): void;
+  setMask(texture: THREE.Texture, hasMask: boolean, mirrored?: boolean): void;
   setViewportAspect(aspect: number): void;
   dispose(): void;
 }
@@ -144,8 +144,8 @@ export class LottieBurstInstance implements LottieBurstInstanceLike {
     this.lastFrame = frame;
   }
 
-  setMask(texture: THREE.Texture, hasMask: boolean): void {
-    setLottieBurstMask(this.material, texture, hasMask);
+  setMask(texture: THREE.Texture, hasMask: boolean, mirrored = true): void {
+    setLottieBurstMask(this.material, texture, hasMask, mirrored);
   }
 
   setViewportAspect(aspect: number): void {

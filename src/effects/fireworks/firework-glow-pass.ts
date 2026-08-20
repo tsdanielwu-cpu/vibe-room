@@ -30,11 +30,13 @@ precision highp float;
 uniform sampler2D uGlow;
 uniform sampler2D uMask;
 uniform float uHasMask;
+uniform float uMirrorMask;
 uniform float uIntensity;
 varying vec2 vUv;
 void main() {
   vec3 glow = texture2D(uGlow, vUv).rgb;
-  float mask = texture2D(uMask, vec2(1.0 - vUv.x, 1.0 - vUv.y)).r;
+  float maskX = mix(vUv.x, 1.0 - vUv.x, uMirrorMask);
+  float mask = texture2D(uMask, vec2(maskX, 1.0 - vUv.y)).r;
   float occlusion = mix(1.0, 1.0 - smoothstep(0.38, 0.62, mask), uHasMask);
   gl_FragColor = vec4(glow * uIntensity * occlusion, 1.0);
 }`;
@@ -86,6 +88,7 @@ export class FireworkGlowPass {
         uMask: { value: null },
         uHasMask: { value: 0 },
         uIntensity: { value: this.quality.intensity },
+        uMirrorMask: { value: 1 },
       },
       transparent: true,
       depthTest: false,
@@ -95,6 +98,10 @@ export class FireworkGlowPass {
     this.quad = new THREE.Mesh(this.quadGeometry, this.blurMaterial);
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
+  }
+
+  setMirrored(mirrored: boolean): void {
+    this.compositeMaterial.uniforms.uMirrorMask.value = mirrored ? 1 : 0;
   }
 
   setQuality(id: QualityPresetId): void {

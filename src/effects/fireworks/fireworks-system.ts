@@ -57,10 +57,12 @@ varying float vAlpha;
 varying vec2 vMaskUv;
 uniform float uPixelRatio;
 uniform float uSizeScale;
+uniform float uMirrorMask;
 void main() {
   vColor = color;
   vAlpha = aAlpha;
-  vMaskUv = vec2(1.0 - (position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+  vec2 screenUv = vec2((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+  vMaskUv = vec2(mix(screenUv.x, 1.0 - screenUv.x, uMirrorMask), screenUv.y);
   gl_Position = vec4(position, 1.0);
   gl_PointSize = aSize * uPixelRatio * uSizeScale;
 }`;
@@ -102,6 +104,7 @@ export class FireworksSystem {
   private readonly glowTrails: THREE.Mesh;
   private maskTexture: THREE.DataTexture;
   private hasMask = 0;
+  private mirrored = true;
   private particles: FireworkParticle[] = [];
   private profile: FireworksProfile;
   private readonly director: FireworkDirector;
@@ -142,6 +145,7 @@ export class FireworksSystem {
       uSizeScale: { value: sizeScale },
       uMask: { value: this.maskTexture },
       uHasMask: { value: this.hasMask },
+      uMirrorMask: { value: 1 },
       uAlphaScale: { value: alphaScale },
     });
     this.pointsMaterial = new THREE.ShaderMaterial({
@@ -227,6 +231,16 @@ export class FireworksSystem {
     this.profile = next;
     if (resize) this.allocate(next.maxParticles);
     this.lottieBursts.setQuality(id);
+  }
+
+  setMirrored(mirrored: boolean): void {
+    this.mirrored = mirrored;
+    const mirrorValue = mirrored ? 1 : 0;
+    this.pointsMaterial.uniforms.uMirrorMask.value = mirrorValue;
+    this.glowPointsMaterial.uniforms.uMirrorMask.value = mirrorValue;
+    setRibbonTrailMask(this.trailsMaterial, this.maskTexture, this.hasMask > 0.5, mirrored);
+    setRibbonTrailMask(this.glowTrailsMaterial, this.maskTexture, this.hasMask > 0.5, mirrored);
+    this.lottieBursts.setMirrored(mirrored);
   }
 
   resize(width: number, height: number, dpr = Math.min(window.devicePixelRatio, 2)): void {
@@ -496,9 +510,10 @@ export class FireworksSystem {
       material.uniforms.uMask.value = this.maskTexture;
       material.uniforms.uHasMask.value = this.hasMask;
     }
-    setRibbonTrailMask(this.trailsMaterial, this.maskTexture, this.hasMask > 0.5);
-    setRibbonTrailMask(this.glowTrailsMaterial, this.maskTexture, this.hasMask > 0.5);
+    setRibbonTrailMask(this.trailsMaterial, this.maskTexture, this.hasMask > 0.5, this.mirrored);
+    setRibbonTrailMask(this.glowTrailsMaterial, this.maskTexture, this.hasMask > 0.5, this.mirrored);
     this.lottieBursts.setMaskTexture(this.maskTexture, this.hasMask > 0.5);
+    this.lottieBursts.setMirrored(this.mirrored);
   }
 
   private syncGeometry(): void {

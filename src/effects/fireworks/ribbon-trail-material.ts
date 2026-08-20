@@ -5,10 +5,12 @@ attribute float aAlpha;
 varying vec3 vColor;
 varying float vAlpha;
 varying vec2 vMaskUv;
+uniform float uMirrorMask;
 void main() {
   vColor = color;
   vAlpha = aAlpha;
-  vMaskUv = vec2(1.0 - (position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+  vec2 screenUv = vec2((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+  vMaskUv = vec2(mix(screenUv.x, 1.0 - screenUv.x, uMirrorMask), screenUv.y);
   gl_Position = vec4(position, 1.0);
 }`;
 
@@ -35,6 +37,7 @@ export const createRibbonTrailMaterial = (
     uMask: { value: maskTexture },
     uHasMask: { value: 0 },
     uAlphaScale: { value: alphaScale },
+    uMirrorMask: { value: 1 },
   },
   transparent: true,
   vertexColors: true,
@@ -48,7 +51,9 @@ export const setRibbonTrailMask = (
   material: THREE.ShaderMaterial,
   texture: THREE.Texture,
   hasMask: boolean,
+  mirrored = true,
 ): void => {
   material.uniforms.uMask.value = texture;
   material.uniforms.uHasMask.value = hasMask ? 1 : 0;
+  material.uniforms.uMirrorMask.value = mirrored ? 1 : 0;
 };

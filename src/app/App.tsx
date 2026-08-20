@@ -30,6 +30,7 @@ export function App() {
   const rendererRef = useRef<EffectRenderer | null>(null);
   const phaseRef = useRef<Phase>('welcome');
   const pausedRef = useRef(false);
+  const cameraMirroredRef = useRef(true);
   const sessionRef = useRef(0);
   const snapshotRef = useRef(initialSnapshot);
   const visionUiRef = useRef({ lastCommitAt: 0, faceTracked: false, bodyTracked: false });
@@ -48,6 +49,9 @@ export function App() {
     });
   });
   const [paused, setPaused] = useState(false);
+  const [cameraMirrored, setCameraMirrored] = useState(true);
+  const [canSwitchCamera, setCanSwitchCamera] = useState(false);
+  const [cameraSwitching, setCameraSwitching] = useState(false);
   const [visionWarning, setVisionWarning] = useState<string>();
   const debug = new URLSearchParams(window.location.search).get('debug') === '1';
 
@@ -88,13 +92,17 @@ export function App() {
     const sessionId = ++sessionRef.current;
     setError(undefined); setVisionWarning(undefined); setPhase('starting');
     try {
-      const [{ EffectRenderer }] = await Promise.all([
+      const [{ EffectRenderer }, cameraSession] = await Promise.all([
         loadEffectRendererModule(),
         cameraRef.current.start(videoRef.current),
       ]);
       if (sessionRef.current !== sessionId) return;
       rendererRef.current?.dispose();
       rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current);
+      cameraMirroredRef.current = cameraSession.mirrored;
+      setCameraMirrored(cameraSession.mirrored);
+      setCanSwitchCamera(cameraSession.canSwitch);
+      rendererRef.current.setMirrored(cameraSession.mirrored);
       rendererRef.current.setQuality(quality);
       rendererRef.current.onStats(setRenderStats);
       rendererRef.current.start();
@@ -138,7 +146,35 @@ export function App() {
     visionUiRef.current = { lastCommitAt: 0, faceTracked: false, bodyTracked: false };
     setSnapshot(initialSnapshot); setFaceTracked(false); setBodyTracked(false); setVisionFps(0); setRenderStats({ fps: 0, particles: 0 });
     pausedRef.current = false; setPaused(false); setPhase('welcome');
+    cameraMirroredRef.current = true; setCameraMirrored(true); setCanSwitchCamera(false); setCameraSwitching(false);
   }, []);
+
+  const switchCamera = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || phaseRef.current !== 'live' || cameraSwitching) return;
+    setCameraSwitching(true);
+    setVisionWarning(undefined);
+    visionRef.current?.stopLoop();
+    try {
+      const cameraSession = await cameraRef.current.switchCamera(video);
+      cameraMirroredRef.current = cameraSession.mirrored;
+      setCameraMirrored(cameraSession.mirrored);
+      setCanSwitchCamera(cameraSession.canSwitch);
+      rendererRef.current?.setMirrored(cameraSession.mirrored);
+      signalRef.current.reset();
+      snapshotRef.current = initialSnapshot;
+      visionUiRef.current = { lastCommitAt: 0, faceTracked: false, bodyTracked: false };
+      setSnapshot(initialSnapshot);
+      setFaceTracked(false);
+      setBodyTracked(false);
+    } catch (switchError) {
+      setCanSwitchCamera(cameraRef.current.canSwitch);
+      setVisionWarning(switchError instanceof CameraError ? switchError.message : '切换摄像头失败，请重试');
+    } finally {
+      setCameraSwitching(false);
+      if (!pausedRef.current && phaseRef.current === 'live') startVisionLoop();
+    }
+  }, [cameraSwitching, startVisionLoop]);
 
   const startDebugExperience = useCallback(async () => {
     if (!canvasRef.current || !videoRef.current) return;
@@ -155,7 +191,9 @@ export function App() {
       rendererRef.current.setDebugSilhouette();
       const debugSnapshot = { ...initialSnapshot, calibrated: true, calibrationProgress: 1 };
       snapshotRef.current = debugSnapshot;
+      visionUiRef.current.faceTracked = true;
       visionUiRef.current.bodyTracked = true;
+      setFaceTracked(true);
       setBodyTracked(true);
       setSnapshot(debugSnapshot);
       setVisionWarning('正在验证本地视觉模型，调试表情按钮已可使用。');
@@ -194,10 +232,10 @@ export function App() {
   }, [phase, startVisionLoop]);
 
   return <main className={`app-shell phase-${phase}`}>
-    <video ref={videoRef} className="camera-feed" autoPlay muted playsInline aria-label="摄像头预览" />
+    <video ref={videoRef} className={`camera-feed ${cameraMirrored ? 'is-mirrored' : ''}`} autoPlay muted playsInline aria-label="摄像头预览" />
     <canvas ref={canvasRef} className="effect-canvas" aria-hidden="true" />
     {(phase === 'welcome' || phase === 'starting' || phase === 'error') && <WelcomeScreen loading={phase === 'starting'} error={phase === 'error' ? error : undefined} quality={quality} onQualityChange={setQuality} onStart={startExperience} onDebugStart={debug && phase !== 'starting' ? startDebugExperience : undefined} />}
-    {phase === 'live' && <LiveRoom expression={snapshot.state} calibrated={snapshot.calibrated} calibrationProgress={snapshot.calibrationProgress} faceTracked={faceTracked} bodyTracked={bodyTracked} visionFps={visionFps} renderStats={renderStats} paused={paused} debug={debug} visionWarning={visionWarning}
+    {phase === 'live' && <LiveRoom expression={snapshot.state} calibrated={snapshot.calibrated} calibrationProgress={snapshot.calibrationProgress} faceTracked={faceTracked} bodyTracked={bodyTracked} visionFps={visionFps} renderStats={renderStats} paused={paused} cameraSwitching={cameraSwitching} canSwitchCamera={canSwitchCamera} debug={debug} visionWarning={visionWarning} onSwitchCamera={switchCamera}
       onPauseToggle={() => { const next = !pausedRef.current; pausedRef.current = next; setPaused(next); rendererRef.current?.setExpression(next ? 'neutral' : snapshotRef.current.state); if (next) visionRef.current?.stopLoop(); else startVisionLoop(); }}
       onRecalibrate={() => { signalRef.current.reset(); snapshotRef.current = initialSnapshot; visionUiRef.current.lastCommitAt = 0; setSnapshot(initialSnapshot); }} onStop={stopExperience}
       onDebugExpression={(state: ExpressionState) => { const next = { ...snapshotRef.current, state, calibrated: true, calibrationProgress: 1 }; snapshotRef.current = next; setSnapshot(next); rendererRef.current?.setExpression(state); }} />}

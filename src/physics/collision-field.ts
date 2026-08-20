@@ -20,7 +20,7 @@ type Collider = CircleCollider | EllipseCollider | CapsuleCollider;
 const visible = (landmark?: NormalizedLandmark) => Boolean(landmark && (landmark.visibility ?? 1) > 0.45);
 const midpoint = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
-const mirrored = (landmark: NormalizedLandmark): Vec2 => ({ x: 1 - landmark.x, y: landmark.y });
+const oriented = (landmark: NormalizedLandmark, mirrored: boolean): Vec2 => ({ x: mirrored ? 1 - landmark.x : landmark.x, y: landmark.y });
 const centerOf = (collider: Collider): Vec2 => collider.kind === 'capsule'
   ? midpoint(collider.start, collider.end)
   : collider.center;
@@ -38,6 +38,13 @@ export class CollisionField {
   private previousCenters: Vec2[] = [];
   private mask?: SegmentationMaskData;
   private updatedAt = 0;
+  private mirrored = true;
+
+  setMirrored(mirrored: boolean): void {
+    if (this.mirrored === mirrored) return;
+    this.mirrored = mirrored;
+    this.previousCenters = [];
+  }
 
   update(
     landmarks: NormalizedLandmark[],
@@ -63,7 +70,7 @@ export class CollisionField {
 
     const hasFaceOval = faceLandmarks.length > 454 && [10, 152, 234, 454].every((index) => visible(faceLandmarks[index]));
     if (hasFaceOval) {
-      const facePoint = (index: number) => mirrored(faceLandmarks[index]);
+      const facePoint = (index: number) => oriented(faceLandmarks[index], this.mirrored);
       const top = facePoint(10);
       const bottom = facePoint(152);
       const left = facePoint(234);
@@ -77,7 +84,7 @@ export class CollisionField {
     }
 
     if (landmarks.length >= 29) {
-      const point = (index: number) => mirrored(landmarks[index]);
+      const point = (index: number) => oriented(landmarks[index], this.mirrored);
       if (!hasFaceOval && visible(landmarks[7]) && visible(landmarks[8])) {
         const leftEar = point(7);
         const rightEar = point(8);
@@ -399,7 +406,8 @@ export class CollisionField {
   private maskValue(x: number, y: number): number {
     const mask = this.mask;
     if (!mask || x < 0 || x > 1 || y < 0 || y > 1) return 0;
-    const px = Math.max(0, Math.min(mask.width - 1, Math.round((1 - x) * (mask.width - 1))));
+    const orientedX = this.mirrored ? 1 - x : x;
+    const px = Math.max(0, Math.min(mask.width - 1, Math.round(orientedX * (mask.width - 1))));
     const py = Math.max(0, Math.min(mask.height - 1, Math.round(y * (mask.height - 1))));
     return mask.values[py * mask.width + px] ?? 0;
   }
