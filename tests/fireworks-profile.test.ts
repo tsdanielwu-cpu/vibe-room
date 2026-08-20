@@ -29,4 +29,25 @@ describe('fireworks profile', () => {
     expect(getFireworksProfile('standard')).toMatchObject({ trailPoints: 15, ribbonWidthMin: 5.5, ribbonWidthMax: 8.5, smokePuffs: 3 });
     expect(getFireworksProfile('high')).toMatchObject({ trailPoints: 18, ribbonWidthMin: 6, ribbonWidthMax: 9, smokePuffs: 4 });
   });
+
+  it('reduces only mobile particle density by forty percent across all welcome qualities', () => {
+    const expected = {
+      soft: { maxParticles: 480, shellParticles: 42, emberParticles: 17 },
+      standard: { maxParticles: 720, shellParticles: 57, emberParticles: 23 },
+      high: { maxParticles: 1_080, shellParticles: 69, emberParticles: 27 },
+    } as const;
+
+    for (const quality of ['soft', 'standard', 'high'] as const) {
+      const desktop = getFireworksProfile(quality, 'desktop');
+      const mobile = getFireworksProfile(quality, 'mobile');
+      expect(mobile).toMatchObject(expected[quality]);
+      expect(mobile).toMatchObject({
+        coreParticles: desktop.coreParticles,
+        trailPoints: desktop.trailPoints,
+        ribbonWidthMin: desktop.ribbonWidthMin,
+        ribbonWidthMax: desktop.ribbonWidthMax,
+        smokePuffs: desktop.smokePuffs,
+      });
+    }
+  });
 });

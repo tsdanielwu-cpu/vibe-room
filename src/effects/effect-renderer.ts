@@ -33,7 +33,7 @@ export class EffectRenderer {
   private statsHandler?: (stats: RenderStats) => void;
   private lastStatsAt = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, video: HTMLVideoElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, video: HTMLVideoElement, mobileLike = false) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: false, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0x020305, 1);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -43,7 +43,7 @@ export class EffectRenderer {
     this.rainIntensity = new RainIntensityController(this.rainProfile);
     this.rainSystem = new EnvironmentRainSystem(this.rainProfile, this.collisionField);
     this.rainGlassPass = new RainGlassPass(this.rainProfile);
-    this.fireworksSystem = new FireworksSystem(this.collisionField);
+    this.fireworksSystem = new FireworksSystem(this.collisionField, 'standard', mobileLike ? 'mobile' : 'desktop');
     this.fireworkGlowPass = new FireworkGlowPass(this.fireworksSystem.glowObject);
     this.scene.add(this.rainSystem.object);
     this.scene.add(this.fireworksSystem.lottieObject);

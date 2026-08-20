@@ -6,7 +6,7 @@ import { CollisionField } from '../../physics/collision-field';
 import type { SegmentationMaskData } from '../../vision/vision-types';
 import { FireworkDirector, type FireworkPaletteId } from './firework-director';
 import { FireworkSimulator, type SimulatedParticleKind } from './firework-simulator';
-import { getFireworksProfile, type FireworksProfile, type FireworkStyle, type RocketTarget } from './fireworks-profile';
+import { getFireworksProfile, type FireworksProfile, type FireworksRuntime, type FireworkStyle, type RocketTarget } from './fireworks-profile';
 import { LottieBurstSystem } from './lottie/lottie-burst-system';
 import { writeRibbonTrail, type RibbonTrailBuffers, type RibbonTrailInput } from './ribbon-trail-geometry';
 import { createRibbonTrailMaterial, setRibbonTrailMask } from './ribbon-trail-material';
@@ -131,8 +131,9 @@ export class FireworksSystem {
   constructor(
     private readonly collisionField: CollisionField,
     quality: QualityPresetId = 'standard',
+    private readonly runtime: FireworksRuntime = 'desktop',
   ) {
-    this.profile = getFireworksProfile(quality);
+    this.profile = getFireworksProfile(quality, runtime);
     this.director = new FireworkDirector(collisionField);
     this.simulator = new FireworkSimulator(collisionField);
     this.maskTexture = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
@@ -226,7 +227,7 @@ export class FireworksSystem {
   }
 
   setQuality(id: QualityPresetId): void {
-    const next = getFireworksProfile(id);
+    const next = getFireworksProfile(id, this.runtime);
     const resize = next.maxParticles !== this.profile.maxParticles || next.trailPoints !== this.profile.trailPoints;
     this.profile = next;
     if (resize) this.allocate(next.maxParticles);

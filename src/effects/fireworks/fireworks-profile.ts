@@ -1,6 +1,7 @@
 import type { QualityPresetId } from '../../config/quality-presets';
 
 export type FireworkStyle = 'spherical';
+export type FireworksRuntime = 'desktop' | 'mobile';
 
 export interface FireworksProfile {
   maxParticles: number;
@@ -29,14 +30,20 @@ const particleDensityQuality: Record<QualityPresetId, QualityPresetId> = {
   reduced: 'reduced',
 };
 
-export const getFireworksProfile = (id: QualityPresetId): FireworksProfile => {
+const MOBILE_PARTICLE_SCALE = 0.6;
+
+export const getFireworksProfile = (
+  id: QualityPresetId,
+  runtime: FireworksRuntime = 'desktop',
+): FireworksProfile => {
   const visualProfile = profiles[id];
   const particleProfile = profiles[particleDensityQuality[id]];
+  const particleScale = runtime === 'mobile' ? MOBILE_PARTICLE_SCALE : 1;
   return {
     ...visualProfile,
-    maxParticles: particleProfile.maxParticles,
-    shellParticles: particleProfile.shellParticles,
-    emberParticles: particleProfile.emberParticles,
+    maxParticles: Math.round(particleProfile.maxParticles * particleScale),
+    shellParticles: Math.round(particleProfile.shellParticles * particleScale),
+    emberParticles: Math.round(particleProfile.emberParticles * particleScale),
   };
 };
 

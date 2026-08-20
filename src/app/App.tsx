@@ -30,6 +30,7 @@ export function App() {
   const rendererRef = useRef<EffectRenderer | null>(null);
   const phaseRef = useRef<Phase>('welcome');
   const pausedRef = useRef(false);
+  const mobileLikeRef = useRef(window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760);
   const cameraMirroredRef = useRef(true);
   const sessionRef = useRef(0);
   const snapshotRef = useRef(initialSnapshot);
@@ -42,10 +43,9 @@ export function App() {
   const [visionFps, setVisionFps] = useState(0);
   const [renderStats, setRenderStats] = useState<RenderStats>({ fps: 0, particles: 0 });
   const [quality, setQuality] = useState<WelcomeQualityPresetId>(() => {
-    const mobileLike = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
     return getInitialWelcomeQuality({
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      mobileLike,
+      mobileLike: mobileLikeRef.current,
     });
   });
   const [paused, setPaused] = useState(false);
@@ -98,7 +98,7 @@ export function App() {
       ]);
       if (sessionRef.current !== sessionId) return;
       rendererRef.current?.dispose();
-      rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current);
+      rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current, mobileLikeRef.current);
       cameraMirroredRef.current = cameraSession.mirrored;
       setCameraMirrored(cameraSession.mirrored);
       setCanSwitchCamera(cameraSession.canSwitch);
@@ -184,7 +184,7 @@ export function App() {
       const { EffectRenderer } = await loadEffectRendererModule();
       if (sessionRef.current !== sessionId) return;
       rendererRef.current?.dispose();
-      rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current);
+      rendererRef.current = new EffectRenderer(canvasRef.current, videoRef.current, mobileLikeRef.current);
       rendererRef.current.setQuality(quality);
       rendererRef.current.onStats(setRenderStats);
       rendererRef.current.start();
